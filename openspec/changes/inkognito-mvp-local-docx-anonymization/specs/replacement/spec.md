@@ -27,7 +27,15 @@ The system SHALL pass each detector result through one common replacement provid
 
 #### Scenario: Canonical span resolves back to source
 - **WHEN** a reviewed span is applied to the original document
-- **THEN** the replacement is derived from the canonical offsets by resolving the span back onto the source text of that surface (not by fuzzy rematching); if the resolution is ambiguous or impossible, the job is `UNVERIFIED` and no output is released
+- **THEN** the replacement provider uses the extractor's provenance map to resolve each canonical code point to exact source slices identified by part URI, stable XML element locator, content slot, and source code-point interval; it uses the original hash-verified DOCX and never fuzzy-rematches display text
+
+#### Scenario: Replacement spans multiple OOXML runs
+- **WHEN** one canonical reviewed span maps to source slices in multiple text nodes/runs of the same block
+- **THEN** the provider inserts exactly one replacement token at the unique source position corresponding to the canonical span start, removes every mapped source slice across those nodes, preserves all unselected characters and unaffected OOXML order/structure/run properties, and leaves no selected source fragment behind
+
+#### Scenario: Canonical-to-source mapping is incomplete or ambiguous
+- **WHEN** any selected canonical code point/boundary lacks complete provenance, source slices conflict or overlap, a unique insertion point cannot be established, or a required structural text atom cannot be safely modified
+- **THEN** the job is `UNVERIFIED` and no final anonymized output is released
 
 ### Requirement: Reuse replacements for linked values
 The system SHALL reuse the same job-scoped replacement token for repeated reviewed occurrences of the same established entity or value of the same semantic class. Tokens SHALL be neutral and non-inflecting. The system MUST NOT merge different people solely because they share a surname. It SHALL preserve employee/table row associations without reordering or detaching rows, while replacing every project-confidential source value in those rows.

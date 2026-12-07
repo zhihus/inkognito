@@ -29,7 +29,7 @@ The system SHALL perform extraction, detection, replacement, verification, and r
 - **THEN** all enabled processing stages complete locally or return an explicit failure status without attempting an external request
 
 ### Requirement: Report the processing status
-The CLI SHALL report exactly one of `ANONYMIZED`, `REVIEW_REQUIRED`, or `UNVERIFIED` for each completed or halted job. Job status SHALL remain separate from the overall MVP release/quality gate. The machine-readable summary SHALL contain no source values.
+The CLI SHALL report exactly one of `ANONYMIZED`, `REVIEW_REQUIRED`, or `UNVERIFIED` for each completed or halted job. `REVIEW_REQUIRED` SHALL be used only when all required surfaces are supported and extracted but a candidate/classification decision or eligible-block review is pending. `UNVERIFIED` SHALL be used when any required/relevant surface cannot be enumerated, extracted, mapped to its source OOXML, safely replaced, or verified; `UNVERIFIED` takes precedence over `REVIEW_REQUIRED`. `ANONYMIZED` requires all per-document checks, all candidate dispositions, and complete eligible-block review with no relevant unsupported surface. Job status SHALL remain separate from the overall MVP release/quality gate. The machine-readable summary SHALL contain no source values.
 
 #### Scenario: Machine-readable job summary
 - **WHEN** the job terminates
@@ -52,7 +52,7 @@ The CLI SHALL provide commands to view review candidates with source context, ma
 
 #### Scenario: Candidate disposition is complete
 - **WHEN** every automatic candidate has a disposition and required semantic decisions are complete
-- **THEN** the CLI continues replacement and verification only when full-text review is also complete; it releases a final DOCX only if the result is `ANONYMIZED`, and otherwise remains `REVIEW_REQUIRED`
+- **THEN** the CLI continues replacement and verification only when full-text review is also complete; it releases a final DOCX only if the result is `ANONYMIZED`, remains `REVIEW_REQUIRED` when supported eligible blocks or candidate decisions are still pending, and reports `UNVERIFIED` when a required relevant surface is unsupported or unextractable
 
 ### Requirement: Browse all extracted text during review
 The CLI SHALL list every extracted text-bearing block and display its complete text. Source text SHALL be interactive-only and SHALL NOT enter logs, reports, or checkpoints.
@@ -97,8 +97,12 @@ Eligible blocks SHALL have state `unreviewed` or `reviewed`; empty/whitespace-on
 - **THEN** the CLI reports candidate disposition completion and full-text coverage separately
 
 #### Scenario: Full-text review gates release
-- **WHEN** any eligible block remains `unreviewed` or any relevant unsupported text block remains
+- **WHEN** all required surfaces are supported and extracted, but any eligible block remains `unreviewed`
 - **THEN** the job remains `REVIEW_REQUIRED` and no final anonymized DOCX is released, even after all automatic candidates are dispositioned
+
+#### Scenario: Unsupported text surface blocks release
+- **WHEN** a relevant text-bearing surface cannot be enumerated, extracted, or mapped back to source OOXML
+- **THEN** the job is `UNVERIFIED`, not `REVIEW_REQUIRED`, and no final anonymized DOCX is released
 
 ### Requirement: Resolve ambiguous evaluation matches in the CLI
 The CLI SHALL let a reviewer resolve an ambiguous candidate-to-gold-span assignment by stable detection key and gold-span key. The confirmed relation SHALL be stored in the local checkpoint without source text and SHALL be used by the evaluator.

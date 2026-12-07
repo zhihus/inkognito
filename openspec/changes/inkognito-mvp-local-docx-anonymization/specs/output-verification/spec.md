@@ -33,15 +33,19 @@ The system SHALL assign exactly one of `ANONYMIZED`, `REVIEW_REQUIRED`, or `UNVE
 - **THEN** the job is `REVIEW_REQUIRED` and no final anonymized DOCX is released
 
 #### Scenario: Full-text review is incomplete
-- **WHEN** any eligible block remains `unreviewed` or any relevant unsupported text block remains
+- **WHEN** every required surface is supported and extracted, but any eligible block remains `unreviewed`
 - **THEN** the job is `REVIEW_REQUIRED` and no final anonymized DOCX is released, even if all automatic candidates are dispositioned
+
+#### Scenario: Relevant text surface cannot be extracted or mapped
+- **WHEN** a relevant text-bearing part/block cannot be enumerated, extracted, assigned complete source provenance, or resolved back to its OOXML source
+- **THEN** the job is `UNVERIFIED`, the block is counted separately as unsupported (outside review-coverage denominator), and no final anonymized DOCX is released
 
 #### Scenario: Required surface cannot be processed
 - **WHEN** a required part, object, replacement, or verification step is unsupported or incomplete
 - **THEN** the job is `UNVERIFIED` and no final anonymized DOCX is released
 
 #### Scenario: All checks pass
-- **WHEN** the complete job satisfies all per-document verification requirements, every automatic candidate is dispositioned, and full-text review is complete with no relevant unsupported blocks remaining
+- **WHEN** the complete job satisfies all per-document verification requirements, every automatic candidate is dispositioned, full-text review is complete with no relevant unsupported blocks remaining, and every applied replacement span has been resolved completely and unambiguously to its original OOXML source
 - **THEN** the system may release the DOCX with status `ANONYMIZED`
 
 #### Scenario: Mandatory per-document stage is skipped
@@ -272,7 +276,7 @@ A block SHALL be eligible when it is supported, successfully extracted, and cont
 - **THEN** coverage is reported as `N/A`; review completion is possible only if no relevant unsupported blocks remain
 
 ### Requirement: Require explicit full-text review completion
-Full-text review SHALL be complete only when every eligible block is explicitly `reviewed` and no relevant unsupported text block remains. Resolving automatic candidates SHALL NOT imply full-text review completion. Full-text review completion is a mandatory condition for `ANONYMIZED`: a job with any eligible block `unreviewed` or any relevant unsupported block remaining SHALL be `REVIEW_REQUIRED` and SHALL NOT release a final DOCX.
+Full-text review SHALL be complete only when every eligible block is explicitly `reviewed` and no relevant unsupported text block remains. Resolving automatic candidates SHALL NOT imply full-text review completion. Full-text review completion is a mandatory condition for `ANONYMIZED`. When all required surfaces are supported and extracted, any eligible block still `unreviewed` SHALL make the job `REVIEW_REQUIRED`. Any relevant unsupported or unextractable text block SHALL instead make the job `UNVERIFIED`, because its content cannot be completely reviewed or safely replaced. `UNVERIFIED` takes precedence over `REVIEW_REQUIRED`; neither status SHALL release a final DOCX.
 
 #### Scenario: Candidate decisions finish before block review
 - **WHEN** all automatic candidates have `TRUTH` or `FP` decisions but any eligible block remains `unreviewed`

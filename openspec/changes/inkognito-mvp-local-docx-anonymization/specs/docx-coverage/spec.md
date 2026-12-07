@@ -21,6 +21,27 @@ The system SHALL enumerate text-bearing body, table, header/footer, note, commen
 - **WHEN** a supported DOCX contains body paragraphs, table rows, headers/footers, notes, comments, fields, custom XML, or web settings
 - **THEN** every present text-bearing part is listed by a stable locator without logging source values
 
+### Requirement: Preserve source provenance for extracted text blocks
+The extractor SHALL produce an ephemeral source map for every canonical text block. Each source slice SHALL identify the OPC part URI, stable namespace-aware XML element locator, content slot (element text, tail, attribute QName, or explicitly supported structural text atom), and a half-open Unicode code-point interval in the parsed XML value. Offsets SHALL refer to parsed values after XML entity decoding, not serialized XML byte positions. Every canonical code point SHALL map to all exact source slices that contributed to it, and every canonical boundary used for replacement SHALL resolve to a source boundary. Every separator introduced by block projection SHALL map to an exact OOXML structural atom; an unmapped synthetic character makes the block unsupported.
+
+The source map SHALL preserve provenance through the specified transformations: a CRLF pair maps to one canonical LF with both source characters represented, including when split across adjacent text nodes; a lone CR maps to its source character; NFC-composed characters map to every contributing source character, including contributors across runs; and canonical reordering SHALL retain each character's source identity. The map SHALL support spans whose source slices cross multiple text nodes/runs without fuzzy matching. It is job-local memory, rebuilt from the hash-verified original on resume, and SHALL NOT be persisted in checkpoints, logs, reports, or output artifacts.
+
+#### Scenario: NFC composition crosses runs
+- **WHEN** a decomposed Unicode sequence is split across adjacent source text nodes/runs and becomes one canonical NFC code point
+- **THEN** that canonical code point maps to every original contributing code point and source node
+
+#### Scenario: CRLF crosses source nodes
+- **WHEN** a CRLF pair is split across adjacent source text nodes/runs during block projection
+- **THEN** the single canonical LF maps to both original source characters and both source locations
+
+#### Scenario: A span crosses multiple runs
+- **WHEN** a canonical span covers text contributed by more than one text node/run
+- **THEN** the map returns each exact source slice in source order without including adjacent unselected characters
+
+#### Scenario: Complete provenance cannot be established
+- **WHEN** a canonical code point, boundary, or projected separator has no exact source provenance
+- **THEN** the block is unsupported, the job is `UNVERIFIED`, and no final anonymized output is released
+
 ### Requirement: Enumerate metadata and text attributes
 The system SHALL enumerate core/app/custom document properties and relevant text-bearing attributes, including image alternative text, title, and description, by semantic property or object locator.
 
@@ -45,7 +66,7 @@ Metadata SHALL be classified by semantic property key, never by block order. See
 
 #### Scenario: Metadata value cannot be inspected
 - **WHEN** a property name or value cannot be enumerated or safely handled
-- **THEN** the job requires review or is `UNVERIFIED`, and does not release a final anonymized output
+- **THEN** an extracted value that only needs a human classification decision produces `REVIEW_REQUIRED`; a value/part that cannot be enumerated, extracted, mapped, or safely handled produces `UNVERIFIED`, and neither status releases a final anonymized output
 
 ### Requirement: Treat image content as opaque
 The system MUST NOT inspect image pixels with OCR, visual recognition, logo recognition, classification, or other image-content extraction. Each supported image placement SHALL be replaced as a whole by a neutral graphical placeholder that preserves its available geometry.
@@ -133,7 +154,7 @@ The system SHALL remove comment ranges and markers, comment text, author/date in
 - **THEN** no comment text, author/date data, range marker, ancillary comment part, or dangling comment relationship remains in the output
 
 ### Requirement: Inspect fields and web settings
-The system SHALL process field instructions, field results, and text values/attributes in `word/webSettings.xml` through the same detector, review, replacement, and residual-verification pipeline. It SHALL preserve non-sensitive structural settings. If a sensitive field instruction cannot be replaced without corrupting the field, the system SHALL replace the whole field safely or return `REVIEW_REQUIRED`/`UNVERIFIED`.
+The system SHALL process field instructions, field results, and text values/attributes in `word/webSettings.xml` through the same detector, review, replacement, and residual-verification pipeline. It SHALL preserve non-sensitive structural settings. If a sensitive field instruction is extracted and needs a human decision, the system SHALL return `REVIEW_REQUIRED` until disposition. If the instruction or field cannot be enumerated, source-mapped, safely replaced, or verified, the system SHALL return `UNVERIFIED`.
 
 #### Scenario: Field and settings text are present
 - **WHEN** `w:instrText`, `w:fldSimple`, field results, or web-settings text/attributes contain candidate values
