@@ -4,9 +4,9 @@
 
 The repository contains a local annotation tool, nine private DOCX samples outside Git, research reports, and an ignored preliminary JSON classification. The current tool's extraction and annotation JSON are research/labeling infrastructure, not an anonymizer. See `proposal.md` for the motivation and scope.
 
-The seed SAMPLE-01 has 121 legacy manual marks encoded as `PERSON/FN`. The other eight sample stores also contain marks, but they are not ground truth. The label `FN` is a missed-detection annotation in the existing storage convention; the mark's existence and `source=manual` do not confirm its semantic class. The UI category `PERSON` is also broader than the six semantic classes in the preliminary classification.
+The nine local annotation stores contain 385 marks; all currently have `source=manual` and `label=FN`, and none are automatic (`source=auto`) candidates. No stored marks have label `TRUTH` or `FP`, so the stores contain no reviewed detector result set. SAMPLE-01 has 121 user-entered seed marks. The other eight stores contain marks previously propagated from that seed; some propagated metadata marks are categorized `COMMERCIAL_SECRET`. They are not independently human-reviewed ground truth. Every seed mark is a manually recorded missed detection under the legacy annotation convention, but its legacy category (`PERSON`, or in propagated metadata marks `COMMERCIAL_SECRET`) is not a complete semantic classification. The annotation `source` field alone does not establish who authored or confirmed a mark. These histories must be preserved and represented separately from any later human review decision.
 
-Research describes sample-evidenced surfaces: body paragraphs and table rows; headers and footers; footnotes and endnotes; selected `docProps` metadata; comments; hidden runs; custom XML; inline images; and OLE objects. The annotation extractor does not cover every such surface. Some custom XML content and OLE internals are not fully analyzed. The OLE structural prototype passed ZIP/XML and relationship checks, but was not opened in Microsoft Word and did not preserve geometry. Inline image content was not replaced by that prototype.
+Research describes sample-evidenced surfaces: body paragraphs and table rows; headers and footers; footnotes and endnotes; fields; core/app/custom `docProps`; comments and their ancillary parts; hidden runs; custom XML; web settings; text attributes; inline images; and OLE objects. The annotation extractor does not cover every such surface. Some custom XML content and OLE internals are not fully analyzed. The OLE structural prototype passed ZIP/XML and relationship checks, but was not opened in Microsoft Word and did not preserve geometry. Inline image content was not replaced by that prototype. Six samples contain seven OLE objects according to the detailed inventory and attachment report.
 
 ## Goals / Non-Goals
 
@@ -17,6 +17,7 @@ Research describes sample-evidenced surfaces: body paragraphs and table rows; he
 - Reuse the same result and replacement contracts across detectors.
 - Fail closed when relevant content cannot be inspected, resolved, replaced, or verified.
 - Provide testable behavior grounded in the preliminary classification and nine sample structures.
+- Provide a minimal CLI-only candidate review and resume workflow bound to the exact source document.
 
 ### Non-Goals
 
@@ -24,17 +25,26 @@ Research describes sample-evidenced surfaces: body paragraphs and table rows; he
 - Build a universal detector, add an address detector, or specify detailed algorithms for categories absent from the sample classification.
 - Claim that the preliminary regex hit counts or annotations prove detector accuracy.
 - Treat statutory commercial-secret eligibility as equivalent to the user's project confidentiality label.
-- Read or classify image content; image pixels and OCR are prohibited as information sources.
+- Recursively process documents embedded inside OLE objects.
+- Add GUI/HTTP review, batch or streaming jobs, cloud processing, runtime LLMs, DLP, or complex access-control frameworks.
+- Detect addresses or other hypothetical data classes in this MVP.
+- Build a general de-anonymization feature. Image-specific restoration through a placement manifest is included because it was explicitly approved earlier; text tokens are not reversible.
 
 ## Decisions
 
-### 1. Use a layered local pipeline with a modular detector registry
+### 1. Use the approved Python/OOXML stack and a modular detector registry
 
-The CLI creates one job and passes a read-only source to a shared DOCX core. The core enumerates supported OOXML parts and supplies text spans and structural objects to registered independent detectors. Detectors return a common result containing at least semantic class, source part, block/object locator, start/end offsets where applicable, matched text held only in local job memory, confidence/review state, and an entity key when linkage is established. A replacement provider consumes reviewed results; a verifier then reopens the produced package and checks its structure and residuals.
+The CLI creates one job and passes a read-only source to a shared DOCX core. Python `zipfile` and `lxml` MUST be authoritative for package/XML traversal and modification. `python-docx` is auxiliary only. Apache Tika MUST NOT be included. Presidio and pii-guard are not required dependencies and may be considered only after experiments on the actual samples show practical value. The detector contract is `detect(text) -> list[Detection]`; independent registered detectors return a common result containing semantic class, source part and block/object locator, offsets where applicable, review state, and an entity key when linkage is established. Source values stay in job memory or are re-extracted from the unchanged, source-hash-verified DOCX. A common replacement provider consumes reviewed results; a verifier reopens and scans the produced package.
 
-The registry is the extension boundary. Adding a detector or category must not require changes to the archive lifecycle, common result shape, or verifier contract. No runtime LLM or network service is used.
+The registry is the extension boundary. Adding a detector or category must not require changes to the archive lifecycle, common result shape, or replacement contract. No runtime LLM or network service is used.
 
-### 2. Treat six semantic classes as the current detector scope
+### 2. Provide a small CLI-only review/resume flow
+
+The production interface is CLI-only. `process <input.docx> <output.docx>` inventories the document and runs detectors; unresolved candidates persist a local job checkpoint and return `REVIEW_REQUIRED` without releasing a final DOCX. `review <job-id> --input <original.docx>` displays a candidate with a short source context in the terminal and accepts `TRUTH`, `FP`, or an added missed span (`FN`) with one of the six semantic classes and the applicable confidentiality/legal statuses. `resume <job-id> --input <original.docx>` continues after all review decisions.
+
+The checkpoint stores only the source SHA-256, job/schema versions, stable part/block locators, offsets, detector IDs, review decisions, semantic class, entity links, and replacement tokens needed to resume. It does not store matched source text or context snippets. Review/resume reopens the original, verifies its SHA-256, and re-extracts context. A hash mismatch refuses to reuse offsets and requires a new job. Review-state updates are atomic and remain outside Git. The research web annotation server is not reused as production UI.
+
+### 3. Treat six semantic classes as the current detector scope
 
 The classes and conditions are:
 
@@ -44,16 +54,18 @@ The classes and conditions are:
 | `PERSON_CONTACT` | Email and telephone candidates; personal-data classification depends on whether the contact identifies or is linked to a person. Generic corporate contacts require review. |
 | `EMPLOYEE_WORK_CONTEXT` | Role, department, shift, schedule, work allocation, output, or labor measures; personal data when linked or linkable to an employee. The user's project confidentiality label is separate from statutory status. |
 | `INTERNAL_COMMERCIAL` | Configuration names, internal document codes, formulas, processes, and internal organization identifiers; not personal data by themselves. Project confidentiality does not by itself establish a statutory trade secret. |
-| `DOCUMENT_ORG` | Organization names, document titles, and department names; ordinarily not personal data alone, subject to context and the user's confidentiality labels. |
+| `DOCUMENT_ORG` | Organization names, document titles, and standalone department/document labels; ordinarily not personal data alone. A department value tied to an employee's work assignment is `EMPLOYEE_WORK_CONTEXT`. |
 | `FILE_METADATA` | Creator/editor, timestamps, title, and software build/version; classify each property by its semantic property name and context. |
 
 The normative legal classification follows the preliminary decisions: 152-FZ Article 3(1) defines personal data and Article 5 requires purpose-bound, non-excessive processing. 98-FZ Articles 3 and 10 govern trade-secret conditions/protection. Article 5(5) restricts the statutory trade-secret regime for specified information, including workforce composition, remuneration systems, and working conditions. The system MUST retain `project_confidentiality_label` and `statutory_trade_secret_status` as separate fields. Employee positions, shifts, departments, and working conditions MUST NOT be declared statutory trade secrets solely because the project labels them confidential.
 
-The classes do not add an address detector. Its absence from this corpus does not prove that addresses cannot appear; it means address detection is outside this MVP contract.
+Natasha/Slovnet (`Segmenter`, `NewsEmbedding`, `NewsMorphTagger`, `NewsNERTagger`, `NamesExtractor`, and morphology support) supplies name-shaped candidate spans and can assist with case/inflection normalization. Context rules distinguish names from roles, organization names, headings, and codes. It does not by itself confirm a name or identity. Email/phone use the documented regular expressions. Other classes use the sample patterns plus property, table, and surrounding-text context. A regex hit remains a candidate.
 
-### 3. Use sample-derived patterns only as candidate generators
+The classes do not add an address, INN, SNILS, or hypothetical-category detector. The registry remains extensible for a later independently approved module; this does not add that module to the MVP.
 
-The following expressions are the preliminary starting points. They do not prove that a match is personal or confidential:
+### 4. Use sample-derived patterns only as candidate generators
+
+The existing table of expressions and structured table columns remains a non-normative candidate inventory. Expressions do not prove that a match is personal or confidential. Candidate hit counts in the JSON are not test or acceptance expectations. The phone count for SAMPLE-06 conflicts with research reports; it remains unresolved until reproduced. The detailed table/report support six OLE-containing samples and seven objects; the inventory's five-sample narrative is inconsistent and is not used.
 
 | Rule | Pattern / structure | Class and limits |
 |---|---|---|
@@ -74,40 +86,45 @@ The following expressions are the preliminary starting points. They do not prove
 
 Before matching a user-provided pattern, the detector trims leading/trailing whitespace from the pattern itself. A match excludes surrounding whitespace, preserves internal whitespace, and reports offsets against the original block text. Optional terminal punctuation is handled as a pattern variation, not a separate entity. Repeated name variants are linked only when a detector can establish a common entity; otherwise the result requires review.
 
-### 4. Map metadata by semantic property name
+### 5. Map metadata by semantic property name
 
 Metadata extraction and classification use the underlying property key and human-readable property label, never a positional `metadata-N` block identifier. The current seed mapping is:
 
 | Property | Classification |
 |---|---|
 | `core.creator`, `core.lastModifiedBy` | `PERSON_NAME` |
-| `core.created`, `core.modified` | `FILE_METADATA`; personal-data relation is contextual. The annotation UI's `PERSON` value is a conservative label, not a final legal conclusion. |
+| `core.created`, `core.modified`, `core.lastPrinted` | `FILE_METADATA`; personal-data relation is contextual. The annotation UI's `PERSON` value is a conservative label, not a final legal conclusion. |
 | `core.title`, `app.TitlesOfParts`, `custom.KSOProductBuildVer` | `INTERNAL_COMMERCIAL` / project confidential |
-| `custom.ICV` | Not included in propagation; it was unmarked in the seed. |
+| `app.Manager` | `PERSON_NAME` |
+| `app.Company` | `DOCUMENT_ORG`; apply the user's project confidentiality label where appropriate. |
+| `app.Template`, `app.Application`, `app.HyperlinkBase`, and other textual properties | Run enabled detectors and classify by property/context; do not infer confidentiality from presence alone. |
+| `custom.ICV` | Run enabled detectors but do not assign the seed's confidentiality label; it was unmarked in the seed. |
 
-Only properties present in a target file are processed. Other metadata properties are inventoried and either classified by an approved semantic rule or cause review; property order is never used as a fallback.
+Only properties present in a target file are processed. All textual property names and values are inventoried; candidates use the same review pipeline as document text. Unclassified candidate values require review. Property order is never used as a fallback.
 
-### 5. Separate project confidentiality from legal and personal-data status
+### 6. Separate project confidentiality from legal and personal-data status
 
-Each result carries a semantic class, a personal-data determination (`yes`, `no`, `conditional`, or `unresolved`), a project confidentiality label, and a statutory trade-secret status (`eligible_candidate`, `not_eligible_by_law`, `not_assessed`, or `unresolved`). These dimensions MUST NOT be collapsed into one label. A generic company email, department name, title, or schedule is not automatically personal data. A project confidentiality label does not prove statutory trade-secret eligibility.
+Each result carries a semantic class, a personal-data determination (`yes`, `no`, `conditional`, or `unresolved`), a project confidentiality label, and a statutory trade-secret status (`eligible_candidate`, `not_eligible_by_law`, `not_assessed`, or `unresolved`). These dimensions MUST NOT be collapsed into one label. A generic company email, department name, title, or schedule is not automatically personal data. A project confidentiality label does not prove statutory trade-secret eligibility. When a role, shift, department, schedule, or work measure is project-confidential, its source value is replaced; preserving row structure is not a reason to leave that value visible. The table row/group and employee pseudonym association are retained while every classified confidential cell value receives a neutral token.
 
-### 6. Preserve employee relationships during replacement
+### 7. Preserve employee relationships during replacement
 
-The detector output records the employee group and row/cell locators for structured work data. All reviewed occurrences of the same established person use the same job-scoped pseudonym. The related work-context fields remain associated with that pseudonym in the output; the implementation MUST NOT reorder rows or sever grouping. If the detector cannot safely link a value or its rows, it requires review rather than guessing.
+The detector output records the employee group and row/cell locators for structured work data. All reviewed occurrences of the same established person use the same job-scoped, non-inflecting pseudonym. Identity resolution may use context and morphological normalization, but different people MUST NOT be merged merely because their surnames match. Ambiguous identity matches require review. The related work-context fields remain associated with the pseudonym in the output; the implementation MUST NOT reorder rows or sever grouping, and MUST replace each classified confidential source value rather than retain it for visual continuity. Other sensitive values receive type-specific, non-inflecting tokens, for example `[ФИО_1]`, `[ТЕЛЕФОН_1]`, and `[EMAIL_1]`. Tokens contain no source value and are stable within one document only.
 
-Other sensitive text values use a type-specific neutral token, consistently reused for repeated instances of the same reviewed value within a job. Tokens MUST NOT embed source text. The job-scoped text mapping is cleared at job completion and is not written into logs or the output DOCX. Reversible mapping is required for images only in this MVP.
+Other sensitive text values use a type-specific neutral token, consistently reused for repeated instances of the same reviewed value within a job (for example `[ДОЛЖНОСТЬ_1]`, `[СМЕНА_1]`, or `[КОД_1]`). Tokens MUST NOT embed source text or inflect. The job-scoped text mapping is cleared at job completion and is not written into logs or the output DOCX. Reversible mapping is required for images only in this MVP.
 
-### 7. Make image handling opaque and manifest-based
+### 8. Make image handling opaque and manifest-based
 
 Images, diagrams, screenshots, vector drawings, inline art, header/footer images, and OLE preview pictures are never OCRed or visually classified. Every placement is replaced with a neutral `IMG-<id>` placeholder. A placement has a unique ID even when several placements reference the same media bytes. The placeholder preserves display dimensions and placement geometry. A separate local restoration manifest maps the placement ID to original bytes and geometry; it is protected as sensitive data and is never embedded in the DOCX or committed.
 
-For OLE objects, the current evidence supports removing the embedded part and its preview, relationships, and content-type overrides, then inserting a neutral placeholder at the original location while preserving geometry. Unknown OLE forms or unresolved package references block verified output. Embedded payloads are not treated as image content and are not inspected with LLMs.
+For OLE objects, local package inventory confirms six OLE-containing samples and seven embedded parts. The implementation removes each embedded part and its preview, relationships, and content-type overrides, then inserts a neutral placeholder at the original location while preserving available geometry. The MVP does not recurse into embedded documents and makes no claim that their internal contents were anonymized. Unknown OLE forms or unresolved package references block verified output.
 
-### 8. Fail closed on incomplete coverage
+Image processing is limited to the placement forms supported in the samples (inline DrawingML and OLE preview shapes), while retaining the available dimensions, position, crop, anchor, and geometry fields required by the approved requirement. It is not a general graphics engine. The prior user request explicitly approved restoring an anonymized image by its opaque placement ID and geometry; therefore a separate image-only restoration manifest is in scope. No general document/text de-anonymization is in scope.
+
+### 9. Fail closed on incomplete coverage
 
 `customXml` occurs in all samples but has not been fully analyzed. Its text must be enumerated and passed through the same registered detector/replacement pipeline. If a custom XML schema or value cannot be parsed, sanitized, or verified, the job is `UNVERIFIED` and no final anonymized output is released. The same fail-closed rule applies to unsupported package parts, unresolved relationships, and unhandled comments/hidden text/metadata.
 
-### 9. Separate candidate counts from confirmed quality measurements
+### 10. Separate candidate counts from confirmed quality measurements
 
 The classification JSON candidate hit counts, in SAMPLE-01 through SAMPLE-09 order, are:
 
@@ -127,15 +144,25 @@ The classification JSON candidate hit counts, in SAMPLE-01 through SAMPLE-09 ord
 | Employment type | 6, 0, 0, 0, 0, 0, 0, 0, 0 |
 | Formula terms | 24, 0, 0, 0, 0, 12, 0, 0, 0 |
 
-These are raw pattern hits from the classification JSON, not confirmed detections. No Precision or Recall target is set by this change. A human-reviewed gold set is incomplete, so product-level detector quality remains unverified. When a gold set is complete, calculate TP, FP, FN, Precision, Recall, and F1 per detector and class; leave metrics undefined where denominators are zero. Do not turn the preliminary thresholds in `docs/research/quality-criteria.md` into acceptance gates without user confirmation.
+These are raw pattern hits from the classification JSON, not confirmed detections. The figures are retained as research provenance only; they are not normative test expectations. In particular, the JSON's phone count for SAMPLE-06 conflicts with research reports. No Precision or Recall target is set by this change. A human-reviewed gold set is incomplete, so product-level detector quality remains unverified. When a gold set is complete, calculate TP, FP, FN, Precision, Recall, and F1 per detector and class; leave metrics undefined where denominators are zero. Do not turn the preliminary thresholds in `docs/research/quality-criteria.md` into acceptance gates without user confirmation.
 
-### 10. Resolve source discrepancies conservatively
+### 11. Traverse supported OOXML parts and fail closed
+
+The document core uses a controlled package traversal and handles the structures actually evidenced by research: body paragraphs and tables; headers/footers; footnotes/endnotes; comment ranges and associated comment parts; hidden text; fields (`w:instrText`, `w:fldSimple` and displayed results); core/app/custom `docProps`; custom XML; `word/webSettings.xml`; relevant text-bearing attributes and alternative text; inline DrawingML/VML image placements; OLE objects and package relationships. This is sample-bounded coverage, not a claim of universal OOXML support.
+
+Text nodes, field instructions/results, metadata property names and values, custom XML values, web-settings text/attributes, and relevant image/object textual attributes pass through the same candidate and review pipeline. If a sensitive field instruction cannot be changed while retaining a valid field, replace the whole field with a neutral token or return `REVIEW_REQUIRED`/`UNVERIFIED`; never leave a known source value to preserve field behavior. Accept tracked revisions before detection: preserve inserted/moved-to content, discard deleted/moved-from content, then remove revision history. Remove comments, their ranges/markers, author/date data, and associated comments/people/IDs/extended package parts and relationships. Unsupported revision or package structures fail closed.
+
+`.doc` and `.docm` are unsupported. Password-protected/encrypted, damaged, malformed, or unreadable inputs return `UNVERIFIED`; no output is released. OLE-contained DOCX/XLSX/PDF or other documents are not recursively processed. Supported OLE objects are removed as opaque payloads with previews/relationships/content types and replaced by neutral placeholders preserving available geometry.
+
+### 12. Resolve source discrepancies conservatively
 
 - The classification JSON reports zero phone hits in SAMPLE-06; research reports describe phone hits there and 1–2 per sample. Use the JSON as the requested primary classification inventory, but identify all counts as provisional and require a reproducible detector run before using them as test expectations.
 - The sample inventory's narrative says five samples contain OLE, while its table and the attachment report identify six samples. Use the detailed per-sample inventory/attachment report (six samples, seven objects) as a structural investigation fact; verify against actual fixtures during implementation.
+- A local read-only OOXML inventory of the nine private inputs confirmed six samples with seven embedded parts, resolving the five-versus-six narrative discrepancy without exposing document content.
 - Research reports propose Precision/Recall thresholds but also say they are preliminary and unvalidated. Thresholds remain unconfirmed; they are not normative requirements.
 - Older research reports name a historical commit that does not match the current checkout. The current `Develop` branch was fetched and found synchronized with `origin/Develop`; stale report commit IDs are not used as current repository state.
-- Reports say no sample has a completed human-verified gold set, while the seed currently contains manual marks. Resolve by treating these marks as user-provided seed spans but not as semantically confirmed annotations until their class/meaning is reviewed.
+- No store contains auto-generated candidates or reviewed `TRUTH`/`FP` dispositions. The 121 SAMPLE-01 marks were entered by the user and remain manual `FN` seed records; their legacy category is awaiting semantic mapping. Marks in SAMPLE-02..09 were propagated previously and remain non-ground-truth records. Do not convert or delete them. The current schema's `source` field (`manual`/`auto`) records annotation method, not reliable author identity; preserve it and track provenance/review separately.
+- `markup_core.LABELS` currently lists only `NEW`, `TRUTH`, and `FP`, while the server/UI and storage documentation support `FN`. Canonicalize the production review-state contract around all four states; do not rewrite research annotation history in this specification task.
 
 ## Risks / Trade-offs
 
@@ -151,6 +178,5 @@ No production migration is part of this change. During implementation, add the C
 
 ## Open Questions
 
-- The project has not confirmed detector-level Precision/Recall acceptance thresholds. No numeric thresholds are specified here.
-- The research store format has states `NEW`, `TRUTH`, `FP`, and `FN`, while some code constants omit `FN`; implementation must reconcile the serialization contract before using annotations for metrics. Until reconciled, existing annotations are not directly imported as a verified gold set.
-- Whether Microsoft Word-open validation is an MVP release gate remains unconfirmed. Structural package validation is required but cannot substitute for that visual/application check.
+- Detector-level Precision/Recall/F1 acceptance thresholds remain unapproved. No numeric threshold is specified. The quality gate stays unconfirmed until the gold set is semantically reviewed, metrics are measured, and the user approves thresholds.
+- Microsoft Word opening/rendering on representative anonymized outputs is an explicit MVP release gate. It is separate from per-document processing status and from ZIP/XML structural validation. Until it passes, the product MUST NOT be declared release-ready.

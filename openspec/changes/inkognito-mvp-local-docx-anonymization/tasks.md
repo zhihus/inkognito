@@ -1,37 +1,45 @@
 # Tasks
 
-## 1. CLI and Job Core
+## 1. CLI and Job State
 
-- [ ] 1.1 Implement the one-DOCX local CLI and safe path validation; verify source hashes remain unchanged and invalid/overwriting paths are rejected.
-- [ ] 1.2 Implement job lifecycle, status summary, and detector registry contracts; verify the CLI runs without network access or runtime LLM dependencies.
-- [ ] 1.3 Add unit tests for common detector results and job status serialization; verify summaries contain no source span values.
+- [ ] 1.1 Implement the Python CLI on `zipfile`/`lxml` with `python-docx` auxiliary-only; verify package processing works without Apache Tika, runtime LLMs, or network calls. (`local-cli: Run without external services`; `docx-coverage: Preserve DOCX package integrity`)
+- [ ] 1.2 Implement `process`, `review`, and `resume` for one DOCX per job; verify review can view local context, save `TRUTH`/`FP`/`FN`, and continue processing after all decisions. (`local-cli: Process one local DOCX per job`; `local-cli: Review and resume jobs from the CLI`)
+- [ ] 1.3 Implement minimal review checkpoints with source SHA-256, schema/extractor version, stable locators, offsets, decisions, semantic classes, and entity links; verify matching sources resume and changed sources are refused without printing source values. (`local-data-protection: Bind review checkpoints to the original document`)
+- [ ] 1.4 Implement exactly the three job statuses and safe path validation; verify unsupported input, path collisions, and each halt condition produce the specified status and no unauthorized final output. (`local-cli: Process one local DOCX per job`; `local-cli: Report the processing status`; `output-verification: Assign per-job statuses with output gating`)
 
-## 2. DOCX Coverage and Structural Handling
+## 2. OOXML Traversal and Handling
 
-- [ ] 2.1 Implement enumeration for body paragraphs/tables, headers/footers, footnotes/endnotes, comments, hidden runs, metadata, and custom XML; verify a fixture identifies each part by stable locators.
-- [ ] 2.2 Implement semantic metadata mapping and custom XML text routing; verify reordered/missing metadata properties and unresolved custom XML fail closed.
-- [ ] 2.3 Implement OLE payload and preview removal with relationship/content-type cleanup and geometry-preserving placeholders; verify package integrity and absence of payload/preview references.
-- [ ] 2.4 Implement opaque whole-placement image replacement and separate restoration manifest; verify dimensions, geometry, unique placement IDs, and no image bytes/OCR in output.
-- [ ] 2.5 Add DOCX structure tests for hidden runs, comments, metadata, custom XML, images, OLE, and unsupported-part behavior; verify each path passes or returns the specified non-success status.
+- [ ] 2.1 Implement a controlled package inventory for body paragraphs/tables, headers/footers, footnotes/endnotes, comments, hidden runs, fields, all `docProps`, custom XML, web settings, text attributes/alt text, images, OLE, and relationships; verify stable locators and unsupported structures are surfaced. (`docx-coverage: Enumerate sample-evidenced document content`; `docx-coverage: Enumerate metadata and text attributes`)
+- [ ] 2.2 Implement tracked-revision acceptance and complete comment removal, including ancillary parts and relationships; verify inserted content remains, deleted content is removed, and comment author/date/markers/parts are absent. (`docx-coverage: Accept tracked revisions before detection`; `docx-coverage: Remove comments and associated metadata completely`)
+- [ ] 2.3 Implement field, web-settings, image/object textual-attribute, and `docProps` processing by semantic property name; verify sensitive values are reviewed/replaced and unclassified or unsafe fields fail closed. (`docx-coverage: Process metadata by semantic property`; `docx-coverage: Inspect fields and web settings`; `sensitive-data-detection: Map core metadata semantically`; `sensitive-data-detection: Map app and custom metadata semantically`)
+- [ ] 2.4 Route parsable custom XML text through the common detector/review/replacement pipeline; verify an unparseable or unverifiable custom XML part prevents final output. (`docx-coverage: Handle custom XML or fail closed`)
+- [ ] 2.5 Remove supported OLE payloads, previews, relationships, and content-type references without recursion; verify the placeholder preserves available geometry and no embedded payload or dangling reference remains. (`docx-coverage: Remove embedded OLE payloads safely`)
+- [ ] 2.6 Replace supported image placements with opaque graphical placeholders and a separate image-only restoration manifest; verify dimensions, cropping, placement geometry, unique IDs, no OCR, and explicit failure for an unknown restoration ID. (`docx-coverage: Treat image content as opaque`; `replacement-and-image-recovery: Replace image placements with opaque references`)
+- [ ] 2.7 Reject `.doc`, `.docm`, password-protected, damaged, malformed, and unreadable inputs safely; verify each returns `UNVERIFIED` and leaves the original unchanged. (`local-cli: Process one local DOCX per job`)
+- [ ] 2.8 Implement ZIP/XML/relationship integrity checks; verify malformed XML, dangling references, or leftover removed parts prevent successful output. (`docx-coverage: Preserve DOCX package integrity`)
 
-## 3. Candidate Detection and Review
+## 3. Detection and Annotation Semantics
 
-- [ ] 3.1 Implement registry-based email, phone, person-name, code, configuration, organization, RTK/KK, work-context, formula-term, and structured-table candidate modules using the documented patterns; verify sample-derived fixtures produce candidate results, not confirmed labels.
-- [ ] 3.2 Implement context, semantic-class, project-confidentiality, and statutory-status fields; verify a generic contact, an employee-linked work row, and an Article 5(5)-limited category receive distinct classifications.
-- [ ] 3.3 Implement whitespace-trimmed pattern matching with original-block offsets and separate RTK prefix/suffix rules; verify leading/trailing spaces are excluded, internal spaces retained, optional terminal punctuation handled, and offsets remain correct.
-- [ ] 3.4 Reconcile annotation serialization states before evaluation; verify `NEW`, `TRUTH`, `FP`, and `FN` are represented consistently and legacy marks do not become semantic ground truth automatically.
-- [ ] 3.5 Add detector tests for false positives, ambiguity, repeated entity links, missing candidate disposition, and no address detector; verify ambiguity is routed to review and address coverage is not claimed.
+- [ ] 3.1 Implement the common `detect(text) -> list[Detection]` registry and the six semantic class fields; verify independent detectors produce the common result model and a future detector can register without core lifecycle changes. (`sensitive-data-detection: Use a common detector registry and result model`)
+- [ ] 3.2 Implement regex email/phone candidates, Natasha/Slovnet person-name candidates, and contextual/structural rules for employee work context, internal commercial values, organization/document values, and metadata; verify matches remain candidates until reviewed. (`sensitive-data-detection: Classify person names using context`; `sensitive-data-detection: Classify contact candidates conditionally`; `sensitive-data-detection: Classify employee work context with relationships`; `sensitive-data-detection: Detect internal commercial candidates`; `sensitive-data-detection: Detect organization candidates contextually`)
+- [ ] 3.3 Implement semantic metadata mappings keyed by property names, including the unmapped `ICV` behavior; verify reordered, absent, and unclassified fields do not inherit categories by ordinal position. (`sensitive-data-detection: Map core metadata semantically`; `sensitive-data-detection: Map app and custom metadata semantically`)
+- [ ] 3.4 Implement whitespace-normalized pattern matching, punctuation variants, contextual false-positive review, and distinct RTK-prefix/RTK-suffix rules; verify source offsets exclude edge spaces, preserve internal whitespace, and remain exact. (`sensitive-data-detection: Detect internal commercial candidates`)
+- [ ] 3.5 Implement employee table/group linking and contextual/morphological identity resolution; verify same established entities share links, different people with a shared surname do not merge, and ambiguous matches require review. (`sensitive-data-detection: Classify employee work context with relationships`; `replacement-and-image-recovery: Reuse replacements for linked values`)
+- [ ] 3.6 Implement a non-destructive adapter for legacy annotation records and four review states; verify all seed `FN` fields/spans persist, semantic mappings are separate, reviewer provenance is distinct from legacy `source`, and propagated non-seed marks do not become ground truth automatically. (`sensitive-data-detection: Preserve annotation states and legacy meaning`)
+- [ ] 3.7 Keep address detection outside the MVP while retaining registry extensibility; verify the CLI and release report do not claim address coverage. (`sensitive-data-detection: Do not add unsupported address detection`)
 
-## 4. Replacement and Verification
+## 4. Replacement, Verification, and Privacy
 
-- [ ] 4.1 Implement common reviewed-span replacement and job-scoped stable pseudonyms; verify repeat occurrences share tokens, source text is absent from output/logs, and row relationships remain intact.
-- [ ] 4.2 Implement post-processing residual and package verification; verify source spans, hidden/comment/metadata/custom XML values, image/OLE payloads, and relationship failures produce the required outcomes.
-- [ ] 4.3 Implement status gates for `ANONYMIZED`, `REVIEW_REQUIRED`, and `UNVERIFIED`; verify only `ANONYMIZED` releases a final DOCX.
-- [ ] 4.4 Implement temporary cleanup and cancellation/error handling; verify transient artifacts are removed for every terminal status and cleanup failure is surfaced.
+- [ ] 4.1 Implement common reviewed-span replacement with job-scoped, stable, non-inflecting tokens that contain no source text; verify repeated entities reuse tokens and different people remain distinct. (`replacement-and-image-recovery: Replace only reviewed sensitive spans`; `replacement-and-image-recovery: Reuse replacements for linked values`)
+- [ ] 4.2 Replace project-confidential employee work values while preserving table row/group and pseudonym links; verify no confidential source value remains in a row solely to preserve structure. (`replacement-and-image-recovery: Reuse replacements for linked values`)
+- [ ] 4.3 Implement exact-source-value residual scanning across resulting ZIP/XML text, attributes, fields, metadata, comments, and custom XML plus detector re-execution; verify an exact residual fails even when no detector reports a new candidate. (`output-verification: Verify exact values and package residuals`)
+- [ ] 4.4 Implement local-only logs, value-free summaries, temporary cleanup, and retained minimal review checkpoints; verify all terminal paths clean transient data and checkpoints contain no source text. (`local-data-protection: Keep processing local and logs value-free`; `local-data-protection: Clean temporary artifacts`; `local-data-protection: Keep confidential inputs and annotations outside Git`)
+- [ ] 4.5 Verify image and OLE payload removal, relationship closure, and structural validity; verify every failure yields a non-success status and no final anonymized output. (`output-verification: Verify exact values and package residuals`; `docx-coverage: Preserve DOCX package integrity`)
 
-## 5. Quality Evaluation and Release Gate
+## 5. Quality and Release Gates
 
-- [ ] 5.1 Implement human-reviewed gold-set metric calculation by detector/class; verify TP/FP/FN, Precision/Recall/F1 denominators, and undefined metrics without applying unapproved thresholds.
-- [ ] 5.2 Validate the anonymized output in Microsoft Word in addition to structural OOXML checks; verify the two outcomes are reported separately.
-- [ ] 5.3 Run privacy-scope checks before any release commit; verify no source DOCX, annotation export, extracted confidential value, or restoration manifest is staged or pushed.
-- [ ] 5.4 Obtain user approval of performance thresholds and annotation state semantics; verify release documentation marks corpus quality unverified until this decision and reviewed gold set exist.
+- [ ] 5.1 Implement human-reviewed TP/FP/FN, Precision, Recall, and F1 calculation per detector and semantic class; verify denominators, undefined values, and that unreviewed/legacy unmapped records are excluded. (`output-verification: Calculate quality only from reviewed annotations`)
+- [ ] 5.2 Keep per-document status independent from overall MVP acceptance; verify an `ANONYMIZED` job does not imply the gold-set or release gates passed. (`output-verification: Separate document status from MVP acceptance`)
+- [ ] 5.3 Run representative output files through Microsoft Word and inspect rendering for tables, fields, comments, hidden content, images, and OLE replacements; verify the overall release gate remains blocked until this passes. (`output-verification: Require Microsoft Word validation before MVP release`)
+- [ ] 5.4 Evaluate the human-reviewed gold set, then obtain approval for numeric detector thresholds; verify no preliminary threshold is applied before approval and no overall quality PASS is reported prematurely. (`output-verification: Keep quality thresholds unconfirmed until approved`)
+- [ ] 5.5 Check staged and outgoing Git files before release; verify no source DOCX, annotation store/export, extracted value, local path, job state, or image restoration manifest is committed or pushed. (`local-data-protection: Keep confidential inputs and annotations outside Git`)

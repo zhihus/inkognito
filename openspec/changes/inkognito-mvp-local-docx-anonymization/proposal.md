@@ -6,11 +6,11 @@ Inkognito has nine private DOCX samples and a preliminary, sample-specific class
 
 ## What Changes
 
-- Specify a CLI workflow that processes one DOCX job locally and leaves its source unchanged.
-- Define the DOCX surfaces evidenced by the sample inventory and how unsupported or unresolved content blocks successful output.
+- Specify a CLI workflow to process, review, save, and resume one DOCX job locally while leaving its source unchanged.
+- Define controlled OOXML traversal for the evidenced DOCX surfaces, revision acceptance, comment removal, opaque OLE/image handling, and safe outcomes for unsupported inputs.
 - Specify modular candidate detectors for the six semantic classes in the preliminary classification, with context checks and sample-derived patterns.
-- Define consistent replacement, opaque image placeholders with a protected restoration manifest, and structural post-processing verification.
-- Establish per-job statuses, privacy requirements, and a human-reviewed annotation evaluation method; leave performance thresholds unconfirmed until a gold set is verified.
+- Define consistent non-inflecting entity tokens, approved image-specific restoration through a protected manifest, and exact-value plus structural post-processing verification.
+- Establish CLI-only human review/resume, per-job statuses, local privacy requirements, an explicit Microsoft Word release gate, and a separate human-reviewed annotation evaluation gate. Keep numeric performance thresholds unconfirmed until the gold set is reviewed and thresholds are approved.
 
 ## Capabilities
 
@@ -19,8 +19,8 @@ Inkognito has nine private DOCX samples and a preliminary, sample-specific class
 - `local-cli`: local single-document job interface and result reporting.
 - `docx-coverage`: extraction and safe handling of sample-evidenced DOCX structures.
 - `sensitive-data-detection`: modular candidate detection and semantic classification.
-- `replacement-and-image-recovery`: common replacement behavior and image placeholder restoration.
-- `output-verification`: post-processing checks, result statuses, and annotation-based evaluation.
+- `replacement-and-image-recovery`: common replacement behavior and the previously approved image-placement restoration manifest.
+- `output-verification`: exact-value and structural checks, per-job statuses, Word compatibility release gate, and separate annotation-based MVP acceptance.
 - `local-data-protection`: local-only processing and protection of source and annotation data.
 
 ### Modified Capabilities
@@ -29,4 +29,4 @@ None. The repository has no existing OpenSpec capability specifications.
 
 ## Impact
 
-This change adds a design contract for a future Python/OOXML CLI application. It does not modify production processing behavior. Future implementation will touch the CLI, document core, detector registry/modules, replacement engine, OOXML verifier, and local job artifacts. Private DOCX samples, annotation exports, extracted values, and the preliminary classification JSON remain outside Git.
+This change specifies a future Python CLI whose authoritative DOCX processing uses `zipfile` and `lxml`; `python-docx` is auxiliary. It does not modify production processing behavior. Private DOCX samples, annotation stores/exports, extracted values, job review state, and the preliminary classification JSON remain outside Git. The existing web-based annotation tool remains research infrastructure and is not part of the production MVP.

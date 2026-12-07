@@ -6,8 +6,8 @@ Defines the DOCX package surfaces evidenced by the nine samples and the behavior
 
 ## ADDED Requirements
 
-### Requirement: Enumerate sample-evidenced text and package surfaces
-The system SHALL enumerate body paragraphs and tables, headers, footers, footnotes, endnotes, comments, hidden runs, selected core/app/custom properties, custom XML, inline images, image previews, and embedded OLE objects. It SHALL identify each part and object by a stable job-local locator.
+### Requirement: Enumerate sample-evidenced document content
+The system SHALL enumerate text-bearing body, table, header/footer, note, comment, field, metadata, custom XML, and web-settings content by stable job-local locators. It SHALL NOT claim universal OOXML coverage.
 
 #### Scenario: Sample structures are inventoried
 - **WHEN** a supported sample DOCX is opened for processing
@@ -17,34 +17,57 @@ The system SHALL enumerate body paragraphs and tables, headers, footers, footnot
 - **WHEN** a DOCX contains a relevant part or object the processor cannot enumerate or handle
 - **THEN** the job is `UNVERIFIED` and no final anonymized output is released
 
+#### Scenario: Text-bearing package parts are inventoried
+- **WHEN** a supported DOCX contains body paragraphs, table rows, headers/footers, notes, comments, fields, custom XML, or web settings
+- **THEN** every present text-bearing part is listed by a stable locator without logging source values
+
+### Requirement: Enumerate metadata and text attributes
+The system SHALL enumerate core/app/custom document properties and relevant text-bearing attributes, including image alternative text, title, and description, by semantic property or object locator.
+
+#### Scenario: Metadata and attributes are present
+- **WHEN** a DOCX contains document properties or relevant text attributes
+- **THEN** each value is available to the detector pipeline through its semantic key or object locator
+
 ### Requirement: Process metadata by semantic property
-The system SHALL classify and replace metadata using the semantic property name and value, never the block's ordinal position. It SHALL apply a mapping only to properties that exist in the source.
+The system SHALL classify metadata by property key, never block order. The seed mapping SHALL cover core creator/editor, title and timestamps; app manager, company and `TitlesOfParts`; and custom `KSOProductBuildVer`. Other textual property names and values SHALL pass through enabled detectors and contextual review.
 
 #### Scenario: Properties are reordered or absent
 - **WHEN** metadata properties appear in a different order or a mapped property is absent
 - **THEN** the same semantic mapping is applied to present properties and no mapping is inferred from an ordinal index
 
-#### Scenario: Unmapped property contains a value
-- **WHEN** a metadata property has a value but has no approved semantic classification or safe handler
+#### Scenario: Other or unmarked property contains a candidate
+- **WHEN** a textual property outside the seed mapping or the unmarked `ICV` property contains a detector candidate
+- **THEN** the candidate is reviewed by the common pipeline and is not assigned the seed's class solely by property position
+
+#### Scenario: Metadata value cannot be inspected
+- **WHEN** a property name or value cannot be enumerated or safely handled
 - **THEN** the job requires review or is `UNVERIFIED`, and does not release a final anonymized output
 
 ### Requirement: Treat image content as opaque
-The system MUST NOT run OCR, visual classification, or image-content extraction on any raster or vector image, diagram, screenshot, header/footer image, or OLE preview. Each image placement SHALL be replaced as a whole by a neutral placeholder and SHALL preserve its display dimensions and placement geometry.
+The system MUST NOT run OCR, visual recognition, logo recognition, classification, or image-content extraction on any raster or vector image, diagram, screenshot, header/footer image, or OLE preview. Each supported image placement SHALL be replaced as a whole by a neutral graphical placeholder containing only an opaque ID and SHALL preserve its display dimensions, position, cropping, anchoring, and placement geometry.
 
 #### Scenario: Image placement is replaced
 - **WHEN** a DOCX image placement is processed
-- **THEN** the output contains only a neutral placement identifier and preserved geometry, with no source image bytes or derived preview bytes
+- **THEN** the output contains a neutral graphical placeholder with only a placement ID and preserved geometry, with no source image bytes or derived preview bytes
 
 #### Scenario: Image pixels are never inspected
 - **WHEN** an image is encountered in any supported DOCX part
 - **THEN** no OCR or visual-analysis stage receives the image content
 
+#### Scenario: Textual image attributes are processed
+- **WHEN** an image or drawing has alternative text, title, description, or another supported textual attribute
+- **THEN** the attribute is processed through the text detection/review/replacement pipeline separately from image pixels
+
 ### Requirement: Remove embedded OLE payloads safely
-The system SHALL remove each supported OLE embedded payload and its preview, relationships, and content-type references, replacing it with a neutral placeholder at the original location while preserving geometry. It SHALL fail closed for an OLE form or relationship it cannot safely remove.
+The system SHALL NOT recursively process embedded DOCX, XLSX, PDF, or other documents in the MVP. It SHALL remove each supported OLE embedded payload and its preview, relationships, and content-type references, replacing it with a neutral placeholder at the original location while preserving available geometry. The output SHALL NOT be described as an anonymized embedded document. It SHALL fail closed for an OLE form or relationship it cannot safely remove.
 
 #### Scenario: Supported OLE object is replaced
 - **WHEN** the package contains a supported embedded OLE object
 - **THEN** the output contains no embedded source payload or OLE preview for that object, has no dangling relationship, and places a neutral geometry-preserving placeholder at its location
+
+#### Scenario: Embedded document is not recursively inspected
+- **WHEN** an OLE object contains an embedded DOCX, XLSX, PDF, or other document
+- **THEN** the system removes the supported object as an opaque payload and does not claim that its internal document was recursively anonymized
 
 #### Scenario: Unknown OLE package structure
 - **WHEN** an embedded object or relationship cannot be safely resolved
@@ -71,3 +94,32 @@ The system SHALL produce a valid OOXML ZIP package with parseable XML and resolv
 #### Scenario: Structural validation fails
 - **WHEN** an XML part is malformed or a relationship is dangling
 - **THEN** the job is `UNVERIFIED` and no output is presented as successfully anonymized
+
+### Requirement: Accept tracked revisions before detection
+The system SHALL accept tracked revisions before detection by preserving inserted and moved-to content, discarding deleted and moved-from content, and removing revision history markup. Unsupported revision structures SHALL cause `UNVERIFIED`.
+
+#### Scenario: Insertions and deletions are present
+- **WHEN** a document contains supported tracked insertions and deletions
+- **THEN** inserted content remains for detection, deleted content is absent, and the output has no revision history markup
+
+#### Scenario: Revision structure is unsupported
+- **WHEN** a revision construct cannot be safely accepted
+- **THEN** the job is `UNVERIFIED` and no final anonymized output is released
+
+### Requirement: Remove comments and associated metadata completely
+The system SHALL remove comment ranges and markers, comment text, author/date information, and related comments, people, IDs, extended-comment parts, relationships, and content-type references.
+
+#### Scenario: Comments are present
+- **WHEN** the input contains comments
+- **THEN** no comment text, author/date data, range marker, ancillary comment part, or dangling comment relationship remains in the output
+
+### Requirement: Inspect fields and web settings
+The system SHALL process field instructions, field results, and text values/attributes in `word/webSettings.xml` through the same detector, review, replacement, and residual-verification pipeline. It SHALL preserve non-sensitive structural settings. If a sensitive field instruction cannot be replaced without corrupting the field, the system SHALL replace the whole field safely or return `REVIEW_REQUIRED`/`UNVERIFIED`.
+
+#### Scenario: Field and settings text are present
+- **WHEN** `w:instrText`, `w:fldSimple`, field results, or web-settings text/attributes contain candidate values
+- **THEN** each value receives a review disposition and any confirmed sensitive value is replaced or causes a non-success status
+
+#### Scenario: Sensitive field instruction cannot be retained safely
+- **WHEN** a field instruction contains a confirmed sensitive value and no safe field-preserving replacement exists
+- **THEN** the system replaces the complete field with a neutral token or withholds final output

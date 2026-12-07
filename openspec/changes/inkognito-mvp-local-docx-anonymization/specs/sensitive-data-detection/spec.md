@@ -18,7 +18,7 @@ The system SHALL register independent detector modules behind a common interface
 - **THEN** the core can schedule it without changing package reading, status handling, or replacement contracts
 
 ### Requirement: Classify person names using context
-The system SHALL detect full-name and initials-shaped candidates as `PERSON_NAME` in document text and metadata fields that identify a person. A shape match alone SHALL remain an unreviewed candidate unless contextual evidence or human review confirms it. The detector SHALL support surname-plus-initials, initials-plus-surname, and multiword name-shaped candidates from the preliminary classification.
+The system SHALL use Natasha/Slovnet candidate spans and contextual rules to detect full names, initials, and inflected forms as `PERSON_NAME` in document text and person-identifying metadata. A shape match alone SHALL remain an unreviewed candidate unless context or a human confirms it. Roles, organization names, headings, and codes SHALL NOT be classified as names solely because a name model matched them.
 
 #### Scenario: Name is identified in a person field
 - **WHEN** a name candidate appears in an author or last-editor property
@@ -27,6 +27,10 @@ The system SHALL detect full-name and initials-shaped candidates as `PERSON_NAME
 #### Scenario: Name-shaped phrase is ambiguous
 - **WHEN** a multiword pattern also could be an organization, role, heading, or ordinary phrase
 - **THEN** it remains a candidate requiring context or review and is not automatically treated as a confirmed person
+
+#### Scenario: Inflected forms refer to a reviewed entity
+- **WHEN** contextual and morphological normalization establish that an inflected name form refers to an existing reviewed person entity
+- **THEN** the result links to that entity without changing the source span or making the replacement token inflect
 
 ### Requirement: Classify contact candidates conditionally
 The system SHALL detect email and Russian telephone pattern candidates as `PERSON_CONTACT`. It SHALL classify them as personal data only when they identify or are linked to an identifiable person; a generic organization contact SHALL remain unresolved until reviewed.
@@ -66,33 +70,56 @@ The system SHALL generate separate candidates for functional-specification codes
 - **THEN** the code is found as one candidate form, surrounding spaces are excluded, internal spaces are preserved, and original block offsets remain correct
 
 ### Requirement: Detect organization candidates contextually
-The system SHALL detect legal-entity name candidates as `DOCUMENT_ORG`. A match SHALL NOT be classified as personal data unless contextual evidence links it to an identifiable person.
+The system SHALL detect legal-entity names, document titles, and standalone department labels as `DOCUMENT_ORG`. A department value tied to an employee's work assignment SHALL be `EMPLOYEE_WORK_CONTEXT`. These values SHALL NOT be classified as personal data without person linkage.
 
 #### Scenario: Organization name is found
 - **WHEN** a legal-entity pattern matches
 - **THEN** the result is `DOCUMENT_ORG` and is not marked as personal data without a person linkage
 
-### Requirement: Apply semantic metadata mappings
-The system SHALL use this property mapping when the corresponding property exists: creator and last editor to `PERSON_NAME`; created/modified timestamps to `FILE_METADATA` with conditional personal-data status; title, `TitlesOfParts`, and `KSOProductBuildVer` to project-confidential internal metadata. The system SHALL leave `ICV` outside this seed mapping because it was unmarked. Mappings SHALL be keyed by semantic property name, not extraction order.
+### Requirement: Map core metadata semantically
+The system SHALL map core creator/last editor to `PERSON_NAME`, created/modified/last-printed to contextual `FILE_METADATA`, and core title to project-confidential internal metadata. Mappings SHALL use semantic property keys, not extraction order.
 
 #### Scenario: Metadata property is present
-- **WHEN** a mapped semantic metadata property is extracted
+- **WHEN** a mapped core property is extracted
 - **THEN** its full value receives the mapped candidate class and a property-key locator
+
+### Requirement: Map app and custom metadata semantically
+The system SHALL map app manager to `PERSON_NAME`, app company to `DOCUMENT_ORG`, app `TitlesOfParts` and custom `KSOProductBuildVer` to project-confidential internal metadata. Unmapped textual properties and `ICV` SHALL pass through enabled detectors without inheriting a seed class.
+
+#### Scenario: App or custom property is present
+- **WHEN** an app manager/company/title or custom build-version property is extracted
+- **THEN** its semantic mapping is applied by property name and the full value remains addressable by that key
 
 #### Scenario: Metadata property is absent or unmarked
 - **WHEN** a target lacks a mapped property or contains the unmarked `ICV` property
-- **THEN** the system does not invent a value or propagate a classification by block position
+- **THEN** the system does not invent a value or propagate a classification by block position; `ICV` remains eligible for contextual candidate detection
 
-### Requirement: Keep detection outcomes separate from annotation truth
-The system SHALL distinguish `NEW` unreviewed candidates, `TRUTH` reviewed correct detections, `FP` reviewed false detections, and `FN` human-identified missed detections. Existing `source=manual` marks SHALL NOT be treated as semantically confirmed solely from their source or legacy `PERSON/FN` fields. Existing marks from SAMPLE-02..09 SHALL NOT be used as ground truth.
+### Requirement: Preserve annotation states and legacy meaning
+The system SHALL distinguish `NEW`, `TRUTH`, `FP`, and `FN` and SHALL preserve imported legacy fields and spans. Semantic mapping and reviewer provenance SHALL be separate from the legacy category and `source` field.
 
 #### Scenario: Seed legacy marks are loaded
-- **WHEN** SAMPLE-01 manual marks are imported for evaluation
-- **THEN** their spans may be shown as seed annotations but their semantic class remains unconfirmed until reviewed
+- **WHEN** the 121 SAMPLE-01 user-entered marks are imported
+- **THEN** each remains a manual `FN` record with its legacy category and offsets preserved, while semantic mapping is separately reviewable
 
-#### Scenario: Non-seed mark is loaded
-- **WHEN** a mark from SAMPLE-02..09 is encountered
-- **THEN** it is not counted as ground truth unless a human independently confirms it
+#### Scenario: Propagated mark is loaded
+- **WHEN** one of the previously propagated SAMPLE-02..09 marks is encountered
+- **THEN** its legacy fields remain intact and it is not counted as ground truth unless a human independently reviews its semantic class and use for the relevant detector
+
+#### Scenario: Annotation states are serialized
+- **WHEN** an annotation record is saved or reloaded
+- **THEN** the storage and evaluator consistently represent all four states `NEW`, `TRUTH`, `FP`, and `FN` without changing the research annotation history
+
+#### Scenario: Semantic mapping is assigned to a legacy FN
+- **WHEN** a reviewer maps an imported `FN` mark to one of the six semantic classes
+- **THEN** the original category and `FN` state remain available unchanged and the reviewed semantic class is stored separately
+
+#### Scenario: Legacy mark has no semantic mapping
+- **WHEN** an imported `FN` mark has not been mapped to a semantic class
+- **THEN** it remains a manually recorded missed span but is excluded from class-specific detector metrics
+
+#### Scenario: Propagated marks are loaded
+- **WHEN** a previously propagated mark from SAMPLE-02..09 is imported
+- **THEN** the system preserves its legacy fields and does not count it as ground truth without independent human review
 
 ### Requirement: Do not add unsupported address detection
 The MVP SHALL NOT include an address detector because the current sample classification contains no verified address class or address pattern. The detector registry SHALL permit a future address detector without changing the core.
