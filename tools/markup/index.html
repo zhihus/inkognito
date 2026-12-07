@@ -208,6 +208,7 @@ function offsetWithinBlock(blockEl, node, offsetInNode) {
   const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT);
   let total = 0, n;
   while ((n = walker.nextNode())) {
+    if (n.parentElement && n.parentElement.closest('.meta')) continue;
     if (n === node) return total + offsetInNode;
     total += n.textContent.length;
   }

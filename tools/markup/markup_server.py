@@ -103,10 +103,12 @@ class Handler(BaseHTTPRequestHandler):
                     for bid, bs, be in block_ranges:
                         if s['end'] <= bs or s['start'] >= be:
                             continue
+                        cs = max(s['start'], bs)
+                        ce = min(s['end'], be)
                         dects.append({
                             'part': part['id'], 'block_id': bid,
-                            'start': s['start'] - bs, 'end': s['end'] - bs,
-                            'text': text[s['start']:s['end']],
+                            'start': cs - bs, 'end': ce - bs,
+                            'text': text[cs:ce],
                             'category': s['category'], 'source': 'auto',
                             'label': 'NEW',
                         })
