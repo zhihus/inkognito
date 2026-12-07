@@ -25,6 +25,10 @@ The system SHALL pass each detector result through one common replacement provid
 - **WHEN** any in-scope candidate lacks a reviewed disposition
 - **THEN** the job is `REVIEW_REQUIRED` and no final anonymized output is released
 
+#### Scenario: Canonical span resolves back to source
+- **WHEN** a reviewed span is applied to the original document
+- **THEN** the replacement is derived from the canonical offsets by resolving the span back onto the source text of that surface (not by fuzzy rematching); if the resolution is ambiguous or impossible, the job is `UNVERIFIED` and no output is released
+
 ### Requirement: Reuse replacements for linked values
 The system SHALL reuse the same job-scoped replacement token for repeated reviewed occurrences of the same established entity or value of the same semantic class. Tokens SHALL be neutral and non-inflecting. The system MUST NOT merge different people solely because they share a surname. It SHALL preserve employee/table row associations without reordering or detaching rows, while replacing every project-confidential source value in those rows.
 

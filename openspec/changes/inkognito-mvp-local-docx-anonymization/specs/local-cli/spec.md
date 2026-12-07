@@ -52,7 +52,7 @@ The CLI SHALL provide commands to view review candidates with source context, ma
 
 #### Scenario: Candidate disposition is complete
 - **WHEN** every automatic candidate has a disposition and required semantic decisions are complete
-- **THEN** the CLI continues replacement and verification; it releases a final DOCX only if the result is `ANONYMIZED`
+- **THEN** the CLI continues replacement and verification only when full-text review is also complete; it releases a final DOCX only if the result is `ANONYMIZED`, and otherwise remains `REVIEW_REQUIRED`
 
 ### Requirement: Browse all extracted text during review
 The CLI SHALL list every extracted text-bearing block and display its complete text. Source text SHALL be interactive-only and SHALL NOT enter logs, reports, or checkpoints.
@@ -95,6 +95,10 @@ Eligible blocks SHALL have state `unreviewed` or `reviewed`; empty/whitespace-on
 #### Scenario: Review status is reported
 - **WHEN** all automatic candidates have decisions but full-text blocks remain unreviewed
 - **THEN** the CLI reports candidate disposition completion and full-text coverage separately
+
+#### Scenario: Full-text review gates release
+- **WHEN** any eligible block remains `unreviewed` or any relevant unsupported text block remains
+- **THEN** the job remains `REVIEW_REQUIRED` and no final anonymized DOCX is released, even after all automatic candidates are dispositioned
 
 ### Requirement: Resolve ambiguous evaluation matches in the CLI
 The CLI SHALL let a reviewer resolve an ambiguous candidate-to-gold-span assignment by stable detection key and gold-span key. The confirmed relation SHALL be stored in the local checkpoint without source text and SHALL be used by the evaluator.

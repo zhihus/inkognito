@@ -10,7 +10,7 @@ Defines post-processing verification and job statuses so an incomplete, structur
 After replacement, the system SHALL reopen and scan the output ZIP/XML, rerun enabled detectors, and compare against every exact source value replaced in the job. It SHALL verify that no replaced value or unresolved sensitive candidate remains. Detector re-execution alone is insufficient.
 
 #### Scenario: All required checks pass
-- **WHEN** the output is structurally valid, all sensitive findings are replaced, all candidates are reviewed, and no supported surface remains unresolved
+- **WHEN** the output is structurally valid, all sensitive findings are replaced, all candidates are reviewed, full-text review is complete with no relevant unsupported blocks remaining, and no supported surface remains unresolved
 - **THEN** verification records a successful per-job result
 
 #### Scenario: A residual or relationship is found
@@ -32,12 +32,16 @@ The system SHALL assign exactly one of `ANONYMIZED`, `REVIEW_REQUIRED`, or `UNVE
 - **WHEN** a candidate or classification needs a human decision
 - **THEN** the job is `REVIEW_REQUIRED` and no final anonymized DOCX is released
 
+#### Scenario: Full-text review is incomplete
+- **WHEN** any eligible block remains `unreviewed` or any relevant unsupported text block remains
+- **THEN** the job is `REVIEW_REQUIRED` and no final anonymized DOCX is released, even if all automatic candidates are dispositioned
+
 #### Scenario: Required surface cannot be processed
 - **WHEN** a required part, object, replacement, or verification step is unsupported or incomplete
 - **THEN** the job is `UNVERIFIED` and no final anonymized DOCX is released
 
 #### Scenario: All checks pass
-- **WHEN** the complete job satisfies all per-document verification requirements
+- **WHEN** the complete job satisfies all per-document verification requirements, every automatic candidate is dispositioned, and full-text review is complete with no relevant unsupported blocks remaining
 - **THEN** the system may release the DOCX with status `ANONYMIZED`
 
 #### Scenario: Mandatory per-document stage is skipped
@@ -268,7 +272,7 @@ A block SHALL be eligible when it is supported, successfully extracted, and cont
 - **THEN** coverage is reported as `N/A`; review completion is possible only if no relevant unsupported blocks remain
 
 ### Requirement: Require explicit full-text review completion
-Full-text review SHALL be complete only when every eligible block is explicitly `reviewed` and no relevant unsupported text block remains. Resolving automatic candidates SHALL NOT imply full-text review completion.
+Full-text review SHALL be complete only when every eligible block is explicitly `reviewed` and no relevant unsupported text block remains. Resolving automatic candidates SHALL NOT imply full-text review completion. Full-text review completion is a mandatory condition for `ANONYMIZED`: a job with any eligible block `unreviewed` or any relevant unsupported block remaining SHALL be `REVIEW_REQUIRED` and SHALL NOT release a final DOCX.
 
 #### Scenario: Candidate decisions finish before block review
 - **WHEN** all automatic candidates have `TRUTH` or `FP` decisions but any eligible block remains `unreviewed`
