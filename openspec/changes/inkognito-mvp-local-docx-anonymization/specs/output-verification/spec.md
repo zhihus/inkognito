@@ -276,7 +276,7 @@ A block SHALL be eligible when it is supported, successfully extracted, and cont
 - **THEN** coverage is reported as `N/A`; review completion is possible only if no relevant unsupported blocks remain
 
 ### Requirement: Require explicit full-text review completion
-Full-text review SHALL be complete only when every eligible block is explicitly `reviewed` and no relevant unsupported text block remains. Resolving automatic candidates SHALL NOT imply full-text review completion. Full-text review completion is a mandatory condition for `ANONYMIZED`. When all required surfaces are supported and extracted, any eligible block still `unreviewed` SHALL make the job `REVIEW_REQUIRED`. Any relevant unsupported or unextractable text block SHALL instead make the job `UNVERIFIED`, because its content cannot be completely reviewed or safely replaced. `UNVERIFIED` takes precedence over `REVIEW_REQUIRED`; neither status SHALL release a final DOCX.
+Full-text review SHALL be complete only when every eligible block is explicitly `reviewed` and no relevant unsupported text block remains. Candidate disposition SHALL NOT imply full-text review completion. Full-text review completion is required for `ANONYMIZED`.
 
 #### Scenario: Candidate decisions finish before block review
 - **WHEN** all automatic candidates have `TRUTH` or `FP` decisions but any eligible block remains `unreviewed`
@@ -285,3 +285,15 @@ Full-text review SHALL be complete only when every eligible block is explicitly 
 #### Scenario: All eligible blocks are confirmed
 - **WHEN** every eligible block is explicitly `reviewed` and no relevant unsupported block remains
 - **THEN** full-text review is reported complete independently of candidate-disposition status
+
+#### Scenario: Supported but unreviewed content requires review
+- **WHEN** all required surfaces are supported and extracted, but at least one eligible block remains `unreviewed`
+- **THEN** the job is `REVIEW_REQUIRED` and no final DOCX is released
+
+#### Scenario: Unsupported content is unverified
+- **WHEN** any relevant text-bearing surface cannot be enumerated, extracted, source-mapped, replaced, or verified
+- **THEN** the job is `UNVERIFIED`, not `REVIEW_REQUIRED`, and no final DOCX is released
+
+#### Scenario: Unverified status takes precedence
+- **WHEN** a job has both a pending human decision and a required surface that cannot be processed
+- **THEN** the job is `UNVERIFIED`; `REVIEW_REQUIRED` never overrides an inability to verify required content

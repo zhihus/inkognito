@@ -22,13 +22,27 @@ The system SHALL enumerate text-bearing body, table, header/footer, note, commen
 - **THEN** every present text-bearing part is listed by a stable locator without logging source values
 
 ### Requirement: Preserve source provenance for extracted text blocks
-The extractor SHALL produce an ephemeral source map for every canonical text block. Each source slice SHALL identify the OPC part URI, stable namespace-aware XML element locator, content slot (element text, tail, attribute QName, or explicitly supported structural text atom), and a half-open Unicode code-point interval in the parsed XML value. Offsets SHALL refer to parsed values after XML entity decoding, not serialized XML byte positions. Every canonical code point SHALL map to all exact source slices that contributed to it, and every canonical boundary used for replacement SHALL resolve to a source boundary. Every separator introduced by block projection SHALL map to an exact OOXML structural atom; an unmapped synthetic character makes the block unsupported.
+The extractor SHALL create a complete, ephemeral provenance map for every canonical text block. Every canonical code point and replacement boundary SHALL resolve to exact source OOXML slices; mapping SHALL be deterministic and SHALL NOT use fuzzy rematching. The map SHALL be rebuilt from the hash-verified source and SHALL NOT be persisted.
 
-The source map SHALL preserve provenance through the specified transformations: a CRLF pair maps to one canonical LF with both source characters represented, including when split across adjacent text nodes; a lone CR maps to its source character; NFC-composed characters map to every contributing source character, including contributors across runs; and canonical reordering SHALL retain each character's source identity. The map SHALL support spans whose source slices cross multiple text nodes/runs without fuzzy matching. It is job-local memory, rebuilt from the hash-verified original on resume, and SHALL NOT be persisted in checkpoints, logs, reports, or output artifacts.
+#### Scenario: Source slices identify exact XML origins
+- **WHEN** a canonical block is extracted from an OOXML part
+- **THEN** each source slice identifies the OPC part URI, stable namespace-aware XML element locator, content slot (element text, tail, attribute QName, or supported structural text atom), and a half-open Unicode code-point interval in the parsed XML value after XML entity decoding; it never uses serialized XML byte offsets
+
+#### Scenario: Every canonical position has provenance
+- **WHEN** the extractor creates a canonical block
+- **THEN** every canonical code point maps to all exact source slices that contributed to it and every boundary usable by replacement maps to an exact source boundary
+
+#### Scenario: Projected separators have source origins
+- **WHEN** block projection inserts a separator between OOXML text surfaces
+- **THEN** the separator maps to the exact structural OOXML atom that produced it; a synthetic separator without a source atom makes the block unsupported
 
 #### Scenario: NFC composition crosses runs
 - **WHEN** a decomposed Unicode sequence is split across adjacent source text nodes/runs and becomes one canonical NFC code point
 - **THEN** that canonical code point maps to every original contributing code point and source node
+
+#### Scenario: NFC canonical reordering preserves provenance
+- **WHEN** Unicode canonical ordering changes the order of contributing source code points during NFC normalization
+- **THEN** every resulting canonical code point retains the identity of all original code points that contributed to it
 
 #### Scenario: CRLF crosses source nodes
 - **WHEN** a CRLF pair is split across adjacent source text nodes/runs during block projection
@@ -38,8 +52,12 @@ The source map SHALL preserve provenance through the specified transformations: 
 - **WHEN** a canonical span covers text contributed by more than one text node/run
 - **THEN** the map returns each exact source slice in source order without including adjacent unselected characters
 
+#### Scenario: Source map is ephemeral and rebuilt on resume
+- **WHEN** a compatible job is resumed with the hash-verified original DOCX
+- **THEN** the source map is rebuilt from the original using the current extractor/locator contract and is absent from checkpoint, logs, reports, and output artifacts
+
 #### Scenario: Complete provenance cannot be established
-- **WHEN** a canonical code point, boundary, or projected separator has no exact source provenance
+- **WHEN** a canonical code point, boundary, or projected separator has no exact source provenance, or source mapping conflicts/interleaves selected and unselected characters without safe exact replacement
 - **THEN** the block is unsupported, the job is `UNVERIFIED`, and no final anonymized output is released
 
 ### Requirement: Enumerate metadata and text attributes
@@ -154,11 +172,19 @@ The system SHALL remove comment ranges and markers, comment text, author/date in
 - **THEN** no comment text, author/date data, range marker, ancillary comment part, or dangling comment relationship remains in the output
 
 ### Requirement: Inspect fields and web settings
-The system SHALL process field instructions, field results, and text values/attributes in `word/webSettings.xml` through the same detector, review, replacement, and residual-verification pipeline. It SHALL preserve non-sensitive structural settings. If a sensitive field instruction is extracted and needs a human decision, the system SHALL return `REVIEW_REQUIRED` until disposition. If the instruction or field cannot be enumerated, source-mapped, safely replaced, or verified, the system SHALL return `UNVERIFIED`.
+The system SHALL process supported field instructions, field results, and `word/webSettings.xml` text/attributes through the common detector, review, replacement, and verification pipeline while preserving non-sensitive structure.
 
 #### Scenario: Field and settings text are present
 - **WHEN** `w:instrText`, `w:fldSimple`, field results, or web-settings text/attributes contain candidate values
 - **THEN** each value receives a review disposition and any confirmed sensitive value is replaced or causes a non-success status
+
+#### Scenario: Sensitive field instruction awaits review
+- **WHEN** a sensitive field instruction is extracted but requires a human classification or disposition
+- **THEN** the job is `REVIEW_REQUIRED` until the decision is recorded, with no final DOCX released
+
+#### Scenario: Field source cannot be handled safely
+- **WHEN** a required field or web-settings value cannot be enumerated, extracted, source-mapped, safely replaced, or verified
+- **THEN** the job is `UNVERIFIED` and no final output is released
 
 #### Scenario: Sensitive field instruction cannot be retained safely
 - **WHEN** a field instruction contains a confirmed sensitive value and no safe field-preserving replacement exists

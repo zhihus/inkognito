@@ -29,11 +29,23 @@ The system SHALL perform extraction, detection, replacement, verification, and r
 - **THEN** all enabled processing stages complete locally or return an explicit failure status without attempting an external request
 
 ### Requirement: Report the processing status
-The CLI SHALL report exactly one of `ANONYMIZED`, `REVIEW_REQUIRED`, or `UNVERIFIED` for each completed or halted job. `REVIEW_REQUIRED` SHALL be used only when all required surfaces are supported and extracted but a candidate/classification decision or eligible-block review is pending. `UNVERIFIED` SHALL be used when any required/relevant surface cannot be enumerated, extracted, mapped to its source OOXML, safely replaced, or verified; `UNVERIFIED` takes precedence over `REVIEW_REQUIRED`. `ANONYMIZED` requires all per-document checks, all candidate dispositions, and complete eligible-block review with no relevant unsupported surface. Job status SHALL remain separate from the overall MVP release/quality gate. The machine-readable summary SHALL contain no source values.
+The CLI SHALL report exactly one per-job status: `ANONYMIZED`, `REVIEW_REQUIRED`, or `UNVERIFIED`. Job status SHALL remain separate from overall MVP acceptance. Machine-readable summaries SHALL NOT contain source values.
 
 #### Scenario: Machine-readable job summary
 - **WHEN** the job terminates
 - **THEN** the CLI reports the status, stage outcomes, and counts without including matched source text or extracted confidential values
+
+#### Scenario: Human review is pending on supported content
+- **WHEN** all required surfaces have been enumerated and extracted, but a candidate decision, classification, or eligible-block review remains pending
+- **THEN** the CLI reports `REVIEW_REQUIRED` and releases no final DOCX
+
+#### Scenario: Required content cannot be processed
+- **WHEN** a required surface cannot be enumerated, extracted, mapped to source OOXML, safely replaced, or verified
+- **THEN** the CLI reports `UNVERIFIED`, which takes precedence over `REVIEW_REQUIRED`, and releases no final DOCX
+
+#### Scenario: Anonymized status requires complete review
+- **WHEN** every per-document check passes, all candidates have dispositions, and full-text review is complete with no unsupported relevant surface
+- **THEN** the CLI reports `ANONYMIZED`; this does not imply overall MVP acceptance
 
 ### Requirement: Review and resume jobs from the CLI
 The CLI SHALL provide commands to view review candidates with source context, mark a candidate `TRUTH` or `FP`, add a missed span as `FN` with a semantic class, save decisions locally, resume review, and continue processing after review. The production MVP SHALL NOT provide a GUI or HTTP review server.
