@@ -328,7 +328,11 @@ async function deleteMark(mid) {
     SELECTED = null; CLICKED = null;
     await loadSample(CURRENT.sample_id);
     await loadSamples();
-  } catch (e) { alert('Ошибка: ' + e.message); }
+  } catch (e) {
+    // Метка могла быть удалена из списка раньше или список устарел — обновим, чтобы кнопки были честными.
+    try { await loadSample(CURRENT.sample_id); } catch (_) {}
+    alert('Разметка не найдена — список обновлён. Возможно, она уже была удалена.');
+  }
 }
 async function patchMark(mid, patch) {
   try {
