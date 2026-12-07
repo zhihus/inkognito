@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inkognito — разметка Golden Set</title>
+<style>
+  :root { --bg:#0f1420; --panel:#182033; --line:#2a3550; --txt:#e8ecf5; --mut:#9aa7c0; --acc:#4f8cff; --warn:#ff9f43; --ok:#2ecc71; --bad:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,Segoe UI,Arial,sans-serif; background:var(--bg); color:var(--txt); display:flex; min-height:100vh; }
+  aside { width:260px; background:var(--panel); border-right:1px solid var(--line); padding:16px 12px; overflow-y:auto; }
+  main { flex:1; padding:20px 28px; overflow-y:auto; }
+  h1 { font-size:18px; margin:4px 0 2px; }
+  .sub { color:var(--mut); font-size:12px; margin-bottom:16px; }
+  .sample-item { padding:10px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; cursor:pointer; background:#141b2c; }
+  .sample-item.active { border-color:var(--acc); background:#1d2947; }
+  .sample-item .sid { font-weight:700; font-size:13px; }
+  .bar { height:6px; background:#0c111d; border-radius:3px; margin-top:6px; overflow:hidden; }
+  .bar > div { height:100%; background:var(--acc); width:0%; }
+  .pct { font-size:11px; color:var(--mut); margin-top:4px; }
+  .part-title { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); margin:22px 0 8px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+  .block { position:relative; padding:8px 10px; border:1px solid var(--line); border-radius:6px; margin-bottom:6px; line-height:1.6; background:#101728; cursor:text; user-select:text; }
+  .block.hidden-block { opacity:.55; border-style:dashed; }
+  .block .meta { font-size:10px; color:var(--mut); margin-bottom:4px; }
+  .hl { padding:0 2px; border-radius:3px; cursor:pointer; }
+  .hl-det { background:#3d2f12; color:#ffd28a; border-bottom:2px solid #6d531d; }
+  .hl-TRUTH { background:#10331d; color:#7dffa8; border-bottom:2px solid #1d6b33; }
+  .hl-FP { background:#3a1518; color:#ff9f9f; border-bottom:2px solid #6b1d22; }
+  .hl-FN { background:#12324d; color:#8fd0ff; border-bottom:2px solid #1d4b6b; }
+  .hl-other { background:#221d3d; color:#c9b8ff; border-bottom:2px solid #3d2d6b; }
+  .action-bar { position:sticky; top:0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:#1c2440; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:12px; z-index:10; display:none; }
+  .action-bar.show { display:flex; }
+  .action-bar select, .action-bar button { font-size:13px; padding:6px 10px; border-radius:6px; border:1px solid var(--line); background:#131c30; color:var(--txt); }
+  .action-bar button { cursor:pointer; background:#23407a; border-color:#3a5fa0; }
+  .action-bar button.secondary { background:#1b2338; border-color:var(--line); }
+  .action-bar .sel-text { font-style:italic; color:var(--mut); max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  button.small { font-size:11px; padding:3px 8px; }
+  .marks-list { margin-top:6px; }
+  .mark-row { border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:6px 0; font-size:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:#0c1220; }
+  .mark-row .txt { flex:1; min-width:120px; overflow-wrap:anywhere; }
+  .tag { font-size:10px; padding:2px 6px; border-radius:4px; background:#1b2338; border:1px solid var(--line); color:var(--mut); }
+  .tag.TRUTH { color:#7dffa8; border-color:#1d6b33; }
+  .tag.FP { color:#ff9f9f; border-color:#6b1d22; }
+  .tag.FN { color:#8fd0ff; border-color:#1d4b6b; }
+  footer { margin-top:24px; color:var(--mut); font-size:11px; }
+  .badge { display:inline-block; font-size:10px; padding:1px 6px; border-radius:4px; background:#101728; border:1px solid var(--line); margin-right:4px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Разметка Golden Set</h1>
+  <div class="sub">Инструмент ручной проверки · локально</div>
+  <div id="samples"></div>
+  <button class="small" id="backupBtn" style="width:100%;margin-top:10px">Сделать резервную копию</button>
+  <div id="backupResult" class="pct"></div>
+</aside>
+<main>
+  <div id="empty">Выберите образец слева. Все текстовые части отображаются по одному.</div>
+  <div id="view" style="display:none">
+    <h2 id="title"></h2>
+    <div id="progress" class="pct"></div>
+    <div class="action-bar" id="actionBar"></div>
+    <div id="parts"></div>
+    <h3 style="font-size:13px;color:var(--mut)">Разметка (<span id="markCount">0</span>)</h3>
+    <div class="marks-list" id="marksList"></div>
+  </div>
+</main>
+<script>
+let CURRENT = null;        // {sample_id, progress, parts, detections, marks}
+let SELECTED = null;       // {part, blockId, start, end, text}
+let CLICKED = null;        // detection or mark id clicked for action
+const CATEGORIES = ['PERSON','PHONE','EMAIL','ADDRESS','OTHER'];
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (r.status === 204) return null;
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
+}
+function fmtPct(p) { return (p == null ? 0 : p) + '%'; }
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+async function loadSamples() {
+  const list = await api('/api/samples');
+  const box = document.getElementById('samples');
+  box.innerHTML = '';
+  for (const s of list) {
+    const div = document.createElement('div');
+    div.className = 'sample-item';
+    div.dataset.id = s.id;
+    const p = s.progress || {};
+    div.innerHTML = '<div class="sid">' + esc(s.id) + '</div>' +
+      '<div class="bar"><div style="width:' + (p.pct || 0) + '%"></div></div>' +
+      '<div class="pct">' + (p.pct || 0) + '% · проверено ' + (p.reviewed || 0) + ' из ' + (p.total || 0) + '</div>';
+    div.addEventListener('click', () => loadSample(s.id));
+    box.appendChild(div);
+  }
+}
+function mark(id) {
+  return CURRENT && CURRENT.marks ? CURRENT.marks.find(m => m.id === id) : null;
+}
+function detKey(d) { return d.part + '|' + d.block_id + '|' + d.start + '|' + d.end + '|' + d.category; }
+function isMarkedDet(d) {
+  return CURRENT.marks.some(m => m.part === d.part && m.block_id === d.block_id && m.start === d.start && m.end === d.end);
+}
+
+async function loadSample(sid) {
+  [...document.querySelectorAll('.sample-item')].forEach(e => e.classList.toggle('active', e.dataset.id === sid));
+  CURRENT = await api('/api/samples/' + sid);
+  document.getElementById('empty').style.display = 'none';
+  document.getElementById('view').style.display = 'block';
+  document.getElementById('title').textContent = sid + ' — проверка';
+  const p = CURRENT.progress || {};
+  document.getElementById('progress').textContent =
+    'Прогресс: ' + (p.pct || 0) + '% · проверено ' + (p.reviewed || 0) + ' из ' + (p.total || 0) +
+    ' · распознано авто: ' + (p.auto_total || 0) + ' (осталось ' + (p.auto_remaining || 0) + ') · ручных: ' + (p.manual_total || 0);
+  renderAll();
+}
+function renderAll() {
+  renderParts();
+  renderMarksList();
+  updateCount();
+}
+function updateCount() {
+  document.getElementById('markCount').textContent = CURRENT.marks.length;
+}
+function detectedMarks() {
+  return CURRENT.marks.filter(m => m.source === 'auto');
+}
+function manualMarks() {
+  return CURRENT.marks.filter(m => m.source !== 'auto');
+}
+function spansForBlock(blockId) {
+  const spans = [];
+  for (const d of CURRENT.detections) {
+    if (d.block_id !== blockId) continue;
+    if (!isMarkedDet(d)) spans.push({start: d.start, end: d.end, cls: 'hl hl-det', title: 'авто: ' + d.category + ' · NEW', det: d});
+  }
+  for (const m of CURRENT.marks) {
+    if (m.block_id !== blockId) continue;
+    spans.push({start: m.start, end: m.end, cls: 'hl hl-' + m.label, title: m.label + ' · ' + m.category + (m.source === 'auto' ? ' (авто)' : ''), mark: m});
+  }
+  return spans.sort((a, b) => a.start - b.start);
+}
+function renderParts() {
+  const box = document.getElementById('parts');
+  box.innerHTML = '';
+  for (const part of CURRENT.parts) {
+    const title = document.createElement('div');
+    title.className = 'part-title';
+    title.textContent = part.id + ' · ' + part.blocks.length + ' блок(ов)';
+    box.appendChild(title);
+    for (const blk of part.blocks) {
+      const d = document.createElement('div');
+      d.className = 'block' + (blk.hidden ? ' hidden-block' : '');
+      d.dataset.part = part.id;
+      d.dataset.blockId = blk.id;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = blk.id + (blk.hidden ? ' · скрытый текст' : '') + ' · ' + blk.kind;
+      d.appendChild(meta);
+      d.appendChild(buildSpanTree(blk, spansForBlock(blk.id)));
+      box.appendChild(d);
+    }
+  }
+  box.addEventListener('mouseup', onBlockMouseUp);
+  box.addEventListener('click', onBlockClick);
+}
+function buildSpanTree(blk, spans) {
+  const frag = document.createDocumentFragment();
+  const text = blk.text;
+  const merged = [];
+  for (const s of spans) {
+    const st = Math.max(s.start, 0);
+    const en = Math.min(s.end, text.length);
+    if (en <= st) continue;
+    merged.push({start: st, end: en, cls: s.cls, title: s.title, det: s.det, mark: s.mark});
+  }
+  merged.sort((a, b) => a.start - b.start || b.end - a.end);
+  // drop any span contained in a previous one
+  const filtered = [];
+  for (const m of merged) {
+    const last = filtered[filtered.length - 1];
+    if (last && m.start < last.end) {
+      if (m.end > last.end) last.end = m.end; // extend last span
+      continue;
+    }
+    filtered.push(m);
+  }
+  let cur = 0;
+  for (const s of filtered) {
+    if (s.start > cur) frag.appendChild(document.createTextNode(text.slice(cur, s.start)));
+    const span = document.createElement('span');
+    span.className = s.cls; span.title = s.title;
+    span.textContent = text.slice(s.start, s.end);
+    span.dataset.start = s.start; span.dataset.end = s.end;
+    if (s.det) span.dataset.det = '1';
+    if (s.mark) span.dataset.mark = s.mark.id;
+    frag.appendChild(span);
+    cur = s.end;
+  }
+  if (cur < text.length) frag.appendChild(document.createTextNode(text.slice(cur)));
+  return frag;
+}
+
+function offsetWithinBlock(blockEl, node, offsetInNode) {
+  const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT);
+  let total = 0, n;
+  while ((n = walker.nextNode())) {
+    if (n === node) return total + offsetInNode;
+    total += n.textContent.length;
+  }
+  return -1;
+}
+function onBlockMouseUp(e) {
+  const block = e.target.closest('.block');
+  if (!block) return;
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return;
+  if (!block.contains(sel.anchorNode) || !block.contains(sel.focusNode)) return;
+  const start = offsetWithinBlock(block, sel.anchorNode, sel.anchorOffset);
+  const end = offsetWithinBlock(block, sel.focusNode, sel.focusOffset);
+  if (start < 0 || end < 0) return;
+  const s = Math.min(start, end), en = Math.max(start, end);
+  if (en <= s) return;
+  const blk = CURRENT.parts.flatMap(p => p.blocks).find(b => b.id === block.dataset.blockId);
+  if (!blk) return;
+  SELECTED = {part: block.dataset.part, blockId: block.dataset.blockId, start: s, end: en, text: blk.text.slice(s, en)};
+  CLICKED = null;
+  showActionBar();
+}
+function onBlockClick(e) {
+  const t = e.target.closest('span.hl');
+  if (!t) return;
+  const block = e.target.closest('.block');
+  if (!block) return;
+  SELECTED = null;
+  if (t.dataset.det) {
+    const d = CURRENT.detections.find(x => x.part === block.dataset.part && x.block_id === block.dataset.blockId
+      && x.start === Number(t.dataset.start) && x.end === Number(t.dataset.end));
+    if (d) { CLICKED = {kind: 'det', det: d}; showActionBar(); return; }
+  }
+  if (t.dataset.mark) {
+    const m = CURRENT.marks.find(x => x.id === t.dataset.mark);
+    if (m) { CLICKED = {kind: 'mark', mark: m}; showActionBar(); return; }
+  }
+}
+
+function showActionBar() {
+  const bar = document.getElementById('actionBar');
+  bar.innerHTML = '';
+  bar.classList.remove('show');
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
+  if (CLICKED && CLICKED.kind === 'det') {
+    bar.appendChild(mk('span', 'sel-text', CLICKED.det.text + ' · ' + CLICKED.det.category + ' (авто)'));
+    const t = mk('button', '', 'TRUTH'); t.addEventListener('click', () => confirmDetection('TRUTH'));
+    const f = mk('button', 'secondary', 'FP'); f.addEventListener('click', () => confirmDetection('FP'));
+    const x = mk('button', 'secondary', 'Закрыть'); x.addEventListener('click', closeBar);
+    bar.append(t, f, x);
+    bar.classList.add('show');
+    return;
+  }
+  if (CLICKED && CLICKED.kind === 'mark') {
+    const m = CLICKED.mark;
+    bar.appendChild(mk('span', 'sel-text', m.text + ' · ' + m.label + ' · ' + m.category));
+    const del = mk('button', 'secondary', 'Удалить разметку'); del.addEventListener('click', () => deleteMark(m.id));
+    const tr = mk('button', '', 'TRUTH'); tr.addEventListener('click', () => patchMark(m.id, {label: 'TRUTH'}));
+    const fp = mk('button', 'secondary', 'FP'); fp.addEventListener('click', () => patchMark(m.id, {label: 'FP'}));
+    const fn = mk('button', 'secondary', 'FN'); fn.addEventListener('click', () => patchMark(m.id, {label: 'FN'}));
+    const x = mk('button', 'secondary', 'Закрыть'); x.addEventListener('click', closeBar);
+    bar.append(tr, fp, fn, del, x);
+    bar.classList.add('show');
+    return;
+  }
+  if (SELECTED) {
+    bar.appendChild(mk('span', 'sel-text', SELECTED.text));
+    const sel = document.createElement('select'); sel.id = 'newCat';
+    for (const c of CATEGORIES) { const o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o); }
+    const lab = document.createElement('select'); lab.id = 'newLabel';
+    for (const l of ['FN', 'TRUTH', 'FP']) { const o = document.createElement('option'); o.value = l; o.textContent = l; lab.appendChild(o); }
+    const add = mk('button', '', 'Добавить разметку'); add.addEventListener('click', addManualMark);
+    const x = mk('button', 'secondary', 'Отмена'); x.addEventListener('click', closeBar);
+    bar.append(sel, lab, add, x);
+    bar.classList.add('show');
+    return;
+  }
+  bar.classList.remove('show');
+}
+function closeBar() {
+  SELECTED = null; CLICKED = null;
+  document.getElementById('actionBar').classList.remove('show');
+}
+
+async function confirmDetection(label) {
+  const d = CLICKED.det;
+  try {
+    await api('/api/samples/' + CURRENT.sample_id + '/marks', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({part: d.part, block_id: d.block_id, start: d.start, end: d.end, category: d.category, label: label, source: 'auto'})
+    });
+    SELECTED = null; CLICKED = null;
+    await loadSample(CURRENT.sample_id);
+    await loadSamples();
+  } catch (e) { alert('Ошибка: ' + e.message); }
+}
+async function addManualMark() {
+  const cat = document.getElementById('newCat').value;
+  const label = document.getElementById('newLabel').value;
+  try {
+    await api('/api/samples/' + CURRENT.sample_id + '/marks', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({part: SELECTED.part, block_id: SELECTED.blockId, start: SELECTED.start, end: SELECTED.end, category: cat, label: label, source: 'manual'})
+    });
+    SELECTED = null;
+    document.getElementById('actionBar').classList.remove('show');
+    window.getSelection().removeAllRanges();
+    await loadSample(CURRENT.sample_id);
+    await loadSamples();
+  } catch (e) { alert('Ошибка: ' + e.message); }
+}
+async function deleteMark(mid) {
+  try {
+    await api('/api/samples/' + CURRENT.sample_id + '/marks/' + mid, {method: 'DELETE'});
+    SELECTED = null; CLICKED = null;
+    await loadSample(CURRENT.sample_id);
+    await loadSamples();
+  } catch (e) { alert('Ошибка: ' + e.message); }
+}
+async function patchMark(mid, patch) {
+  try {
+    await api('/api/samples/' + CURRENT.sample_id + '/marks/' + mid, {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(patch)
+    });
+    CLICKED = null;
+    await loadSample(CURRENT.sample_id);
+    await loadSamples();
+  } catch (e) { alert('Ошибка: ' + e.message); }
+}
+function renderMarksList() {
+  const box = document.getElementById('marksList');
+  box.innerHTML = '';
+  for (const m of CURRENT.marks) {
+    const row = document.createElement('div');
+    row.className = 'mark-row';
+    const txt = document.createElement('span'); txt.className = 'txt'; txt.textContent = m.text;
+    const tag = document.createElement('span'); tag.className = 'tag ' + m.label; tag.textContent = m.label + ' · ' + m.category + (m.source === 'auto' ? ' · авто' : ' · ручная');
+    const b1 = document.createElement('button'); b1.className = 'small'; b1.textContent = 'TRUTH';
+    b1.addEventListener('click', () => patchMark(m.id, {label: 'TRUTH'}));
+    const b2 = document.createElement('button'); b2.className = 'small'; b2.textContent = 'FP';
+    b2.addEventListener('click', () => patchMark(m.id, {label: 'FP'}));
+    const b3 = document.createElement('button'); b3.className = 'small'; b3.textContent = 'FN';
+    b3.addEventListener('click', () => patchMark(m.id, {label: 'FN'}));
+    const b4 = document.createElement('button'); b4.className = 'small'; b4.textContent = '×';
+    b4.addEventListener('click', () => deleteMark(m.id));
+    row.append(txt, tag, b1, b2, b3, b4);
+    box.appendChild(row);
+  }
+}
+document.getElementById('backupBtn').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/backup', {method: 'POST'});
+    document.getElementById('backupResult').textContent = 'Резервная копия: ' + (r.count || 0) + ' файлов';
+  } catch (e) {
+    document.getElementById('backupResult').textContent = 'Ошибка резервной копии';
+  }
+});
+document.addEventListener('DOMContentLoaded', loadSamples);
+</script>
+</body>
+</html>
