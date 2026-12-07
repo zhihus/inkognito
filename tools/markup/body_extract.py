@@ -32,8 +32,8 @@ def _direct_rows(tbl):
     return rows
 
 
-def _row_text(row):
-    """Text of a direct row, excluding nested tables (emitted as their own blocks)."""
+def _cell_text(tc):
+    """Text of a single direct cell, excluding nested tables (emitted as their own blocks)."""
     parts = []
 
     def rec(el):
@@ -48,8 +48,20 @@ def _row_text(row):
             else:
                 rec(ch)
 
-    rec(row)
+    rec(tc)
     return ''.join(parts)
+
+
+def _row_text(row):
+    """Text of a direct row, cells joined by ';' (nested tables excluded — they are emitted as their own blocks)."""
+    cells = []
+    for tc in row:
+        if _localname(tc.tag) != 'tc':
+            continue
+        txt = _cell_text(tc)
+        if txt:
+            cells.append(txt)
+    return ';'.join(cells)
 
 
 def _row_block(row):

@@ -167,17 +167,22 @@ class TestRepoHygiene(unittest.TestCase):
         repo_abs = os.path.realpath(REPO_ROOT)
         self.assertFalse(samples_abs.startswith(repo_abs))
 
-    def test_no_docx_in_repo(self):
+    def _repo_files(self):
         for root, dirs, files in os.walk(REPO_ROOT):
+            dirs[:] = [d for d in dirs if not (d.startswith('.git') or d.startswith('.venv') or d == '__pycache__')]
             for f in files:
-                self.assertFalse(f.lower().endswith('.docx'),
-                                 'found .docx in repo: %s' % os.path.join(root, f))
+                yield os.path.join(root, f)
+
+    def test_no_docx_in_repo(self):
+        for path in self._repo_files():
+            self.assertFalse(path.lower().endswith('.docx'),
+                             'found .docx in repo: %s' % path)
 
     def test_no_marks_json_in_repo(self):
-        for root, dirs, files in os.walk(REPO_ROOT):
-            for f in files:
-                self.assertFalse(f.startswith('SAMPLE-') and f.endswith('.json'),
-                                 'markup data inside repo: %s' % f)
+        for path in self._repo_files():
+            f = os.path.basename(path)
+            self.assertFalse(f.startswith('SAMPLE-') and f.endswith('.json'),
+                             'markup data inside repo: %s' % f)
 
     def test_default_store_outside_repo(self):
         store = os.path.realpath(os.path.join(REPO_ROOT, '..', 'markup-store'))
