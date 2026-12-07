@@ -167,8 +167,8 @@ class Handler(BaseHTTPRequestHandler):
                 return _json_response(self, 400, {'error': 'label must be TRUTH/FP/FN/NEW'})
             if category not in markup_core.CATEGORIES:
                 return _json_response(self, 400, {'error': 'bad category'})
-            if end <= start:
-                return _json_response(self, 400, {'error': 'end must be > start'})
+            if start < 0 or end <= start:
+                return _json_response(self, 400, {'error': 'invalid start/end range'})
             try:
                 target = None
                 for p in markup_core.extract_parts(path_):
@@ -182,6 +182,12 @@ class Handler(BaseHTTPRequestHandler):
                     return _json_response(self, 404, {'error': 'block not found'})
                 if end > len(target['text']):
                     return _json_response(self, 400, {'error': 'range out of bounds'})
+                while start < end and target['text'][start].isspace():
+                    start += 1
+                while end > start and target['text'][end - 1].isspace():
+                    end -= 1
+                if end <= start:
+                    return _json_response(self, 400, {'error': 'selection contains only whitespace'})
                 text = target['text'][start:end]
             except Exception:
                 return _json_response(self, 500, {'error': 'extraction failed'})

@@ -14,8 +14,33 @@ R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 O = 'urn:schemas-microsoft-com:office:office'
 CT = 'http://schemas.openxmlformats.org/package/2006/content-types'
 
-CATEGORIES = ('PERSON', 'PHONE', 'EMAIL', 'ADDRESS', 'OTHER')
+CATEGORIES = ('PERSON', 'PHONE', 'EMAIL', 'ADDRESS', 'COMMERCIAL_SECRET', 'OTHER')
 LABELS = ('NEW', 'TRUTH', 'FP')  # NEW = auto-detected, unreviewed
+
+CORE_METADATA_LABELS = {
+    'title': 'Название документа',
+    'subject': 'Тема',
+    'creator': 'Автор',
+    'keywords': 'Ключевые слова',
+    'description': 'Описание',
+    'lastModifiedBy': 'Последний редактор',
+    'revision': 'Редакция',
+    'created': 'Дата создания',
+    'modified': 'Дата изменения',
+    'category': 'Категория',
+    'contentStatus': 'Статус содержимого',
+    'identifier': 'Идентификатор',
+    'language': 'Язык',
+    'version': 'Версия',
+}
+APP_METADATA_LABELS = {
+    'Template': 'Шаблон документа',
+    'Application': 'Создавшее приложение',
+    'Company': 'Организация из свойств документа',
+    'Manager': 'Ответственное лицо из свойств документа',
+    'HyperlinkBase': 'Базовый адрес ссылок',
+    'TitlesOfParts': 'Названия частей документа',
+}
 
 SAMPLE_ID_ORDER = [f'SAMPLE-{i:02d}' for i in range(1, 10)]
 
@@ -62,6 +87,55 @@ def _block_from_element(el, part_id, kind, seq):
         'text': text,
         'hidden': _hidden_in(el),
     }
+
+
+def _metadata_part(z, names):
+    """Extract reviewable textual properties without inspecting document media."""
+    blocks = []
+
+    def add(label, value):
+        value = (value or '').strip()
+        if not value:
+            return
+        blocks.append({
+            'id': f'metadata-{len(blocks)}',
+            'part': 'metadata',
+            'kind': 'metadata',
+            'label': label,
+            'text': value,
+            'hidden': False,
+        })
+
+    if 'docProps/core.xml' in names:
+        root = etree.fromstring(z.read('docProps/core.xml'))
+        for node in root:
+            key = etree.QName(node).localname
+            label = CORE_METADATA_LABELS.get(key)
+            if label:
+                add(f'Основные свойства · {label}', ''.join(node.itertext()))
+
+    if 'docProps/app.xml' in names:
+        root = etree.fromstring(z.read('docProps/app.xml'))
+        for node in root:
+            key = etree.QName(node).localname
+            label = APP_METADATA_LABELS.get(key)
+            if label:
+                values = [value.strip() for value in node.itertext() if value and value.strip()]
+                add(f'Свойства приложения · {label}', '; '.join(values))
+
+    if 'docProps/custom.xml' in names:
+        root = etree.fromstring(z.read('docProps/custom.xml'))
+        for node in root:
+            if etree.QName(node).localname != 'property':
+                continue
+            name = (node.get('name') or '').strip() or 'Без имени'
+            values = [value.strip() for value in node.itertext() if value and value.strip()]
+            add(f'Пользовательское свойство · {name}', '; '.join(values))
+
+    if not blocks:
+        return None
+    return {'id': 'metadata', 'kind': 'metadata', 'title': 'Метаданные файла',
+            'blocks': blocks}
 
 
 def extract_parts(path, max_parts=None):
@@ -143,6 +217,11 @@ def extract_parts(path, max_parts=None):
                 seq += 1
             if blocks:
                 parts.append({'id': 'comment', 'kind': 'comment', 'blocks': blocks})
+
+        metadata = _metadata_part(z, names)
+        if metadata:
+            # Keep metadata at the top so it is easy to review and annotate.
+            parts.insert(0, metadata)
 
     return parts
 

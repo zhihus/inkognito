@@ -21,6 +21,7 @@
   .part-title { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); margin:22px 0 8px; border-bottom:1px solid var(--line); padding-bottom:4px; }
   .block { position:relative; padding:8px 10px; border:1px solid var(--line); border-radius:6px; margin-bottom:6px; line-height:1.6; background:#101728; cursor:text; user-select:text; }
   .block.hidden-block { opacity:.55; border-style:dashed; }
+  .block.metadata-block { border-left:3px solid #a68bfa; }
   .block .meta { font-size:10px; color:var(--mut); margin-bottom:4px; }
   .hl { padding:0 2px; border-radius:3px; cursor:pointer; }
   .hl-det { background:#3d2f12; color:#ffd28a; border-bottom:2px solid #6d531d; }
@@ -59,6 +60,7 @@
   <div id="view" style="display:none">
     <h2 id="title"></h2>
     <div id="progress" class="pct"></div>
+    <label class="pct"><input type="checkbox" id="showAuto"> Показывать автодетекции</label>
     <div class="action-bar" id="actionBar"></div>
     <div id="parts"></div>
     <h3 style="font-size:13px;color:var(--mut)">Разметка (<span id="markCount">0</span>)</h3>
@@ -69,7 +71,12 @@
 let CURRENT = null;        // {sample_id, progress, parts, detections, marks}
 let SELECTED = null;       // {part, blockId, start, end, text}
 let CLICKED = null;        // detection or mark id clicked for action
-const CATEGORIES = ['PERSON','PHONE','EMAIL','ADDRESS','OTHER'];
+const CATEGORIES = ['PERSON','PHONE','EMAIL','ADDRESS','COMMERCIAL_SECRET','OTHER'];
+const CATEGORY_LABELS = {
+  PERSON:'Персональные данные', PHONE:'Телефон', EMAIL:'Электронная почта',
+  ADDRESS:'Адрес', COMMERCIAL_SECRET:'Коммерческая тайна', OTHER:'Другие данные'
+};
+function categoryLabel(category) { return CATEGORY_LABELS[category] || category; }
 
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -113,11 +120,18 @@ async function loadSample(sid) {
   document.getElementById('empty').style.display = 'none';
   document.getElementById('view').style.display = 'block';
   document.getElementById('title').textContent = sid + ' — проверка';
-  const p = CURRENT.progress || {};
-  document.getElementById('progress').textContent =
-    'Прогресс: ' + (p.pct || 0) + '% · проверено ' + (p.reviewed || 0) + ' из ' + (p.total || 0) +
-    ' · распознано авто: ' + (p.auto_total || 0) + ' (осталось ' + (p.auto_remaining || 0) + ') · ручных: ' + (p.manual_total || 0);
+  renderProgress();
   renderAll();
+}
+function renderProgress() {
+  const p = CURRENT.progress || {};
+  const manualReviewed = p.manual_reviewed || 0;
+  const manualTotal = p.manual_total || 0;
+  const autoSummary = document.getElementById('showAuto').checked
+    ? ' · автокандидатов: ' + (p.auto_total || 0) + ' (не проверено: ' + (p.auto_remaining || 0) + ')'
+    : '';
+  document.getElementById('progress').textContent =
+    'Ручная разметка: ' + manualReviewed + ' из ' + manualTotal + autoSummary;
 }
 function renderAll() {
   renderParts();
@@ -135,9 +149,11 @@ function manualMarks() {
 }
 function spansForBlock(blockId) {
   const spans = [];
-  for (const d of CURRENT.detections) {
-    if (d.block_id !== blockId) continue;
-    if (!isMarkedDet(d)) spans.push({start: d.start, end: d.end, cls: 'hl hl-det', title: 'авто: ' + d.category + ' · NEW', det: d});
+  if (document.getElementById('showAuto').checked) {
+    for (const d of CURRENT.detections) {
+      if (d.block_id !== blockId) continue;
+      if (!isMarkedDet(d)) spans.push({start: d.start, end: d.end, cls: 'hl hl-det', title: 'авто: ' + d.category + ' · NEW', det: d});
+    }
   }
   for (const m of CURRENT.marks) {
     if (m.block_id !== blockId) continue;
@@ -151,16 +167,16 @@ function renderParts() {
   for (const part of CURRENT.parts) {
     const title = document.createElement('div');
     title.className = 'part-title';
-    title.textContent = part.id + ' · ' + part.blocks.length + ' блок(ов)';
+    title.textContent = (part.title || part.id) + ' · ' + part.blocks.length + ' блок(ов)';
     box.appendChild(title);
     for (const blk of part.blocks) {
       const d = document.createElement('div');
-      d.className = 'block' + (blk.hidden ? ' hidden-block' : '');
+      d.className = 'block' + (blk.hidden ? ' hidden-block' : '') + (blk.kind === 'metadata' ? ' metadata-block' : '');
       d.dataset.part = part.id;
       d.dataset.blockId = blk.id;
       const meta = document.createElement('div');
       meta.className = 'meta';
-      meta.textContent = blk.id + (blk.hidden ? ' · скрытый текст' : '') + ' · ' + blk.kind;
+      meta.textContent = (blk.label ? blk.label + ' · ' : '') + blk.id + (blk.hidden ? ' · скрытый текст' : '') + ' · ' + blk.kind;
       d.appendChild(meta);
       d.appendChild(buildSpanTree(blk, spansForBlock(blk.id)));
       box.appendChild(d);
@@ -223,11 +239,16 @@ function onBlockMouseUp(e) {
   const start = offsetWithinBlock(block, sel.anchorNode, sel.anchorOffset);
   const end = offsetWithinBlock(block, sel.focusNode, sel.focusOffset);
   if (start < 0 || end < 0) return;
-  const s = Math.min(start, end), en = Math.max(start, end);
+  let s = Math.min(start, end), en = Math.max(start, end);
   if (en <= s) return;
   const blk = CURRENT.parts.flatMap(p => p.blocks).find(b => b.id === block.dataset.blockId);
   if (!blk) return;
-  SELECTED = {part: block.dataset.part, blockId: block.dataset.blockId, start: s, end: en, text: blk.text.slice(s, en)};
+  const selectedText = blk.text.slice(s, en);
+  const trimmedText = selectedText.trim();
+  if (!trimmedText) return;
+  s += selectedText.length - selectedText.trimStart().length;
+  en -= selectedText.length - selectedText.trimEnd().length;
+  SELECTED = {part: block.dataset.part, blockId: block.dataset.blockId, start: s, end: en, text: trimmedText};
   CLICKED = null;
   showActionBar();
 }
@@ -264,20 +285,28 @@ function showActionBar() {
   }
   if (CLICKED && CLICKED.kind === 'mark') {
     const m = CLICKED.mark;
-    bar.appendChild(mk('span', 'sel-text', m.text + ' · ' + m.label + ' · ' + m.category));
+    bar.appendChild(mk('span', 'sel-text', m.text + ' · ' + m.label + ' · ' + categoryLabel(m.category)));
+    const category = document.createElement('select'); category.id = 'editCat';
+    for (const c of CATEGORIES) {
+      const option = document.createElement('option'); option.value = c; option.textContent = categoryLabel(c);
+      if (c === m.category) option.selected = true;
+      category.appendChild(option);
+    }
+    const saveCategory = mk('button', 'secondary', 'Сохранить категорию');
+    saveCategory.addEventListener('click', () => patchMark(m.id, {category: document.getElementById('editCat').value}));
     const del = mk('button', 'secondary', 'Удалить разметку'); del.addEventListener('click', () => deleteMark(m.id));
     const tr = mk('button', '', 'TRUTH'); tr.addEventListener('click', () => patchMark(m.id, {label: 'TRUTH'}));
     const fp = mk('button', 'secondary', 'FP'); fp.addEventListener('click', () => patchMark(m.id, {label: 'FP'}));
     const fn = mk('button', 'secondary', 'FN'); fn.addEventListener('click', () => patchMark(m.id, {label: 'FN'}));
     const x = mk('button', 'secondary', 'Закрыть'); x.addEventListener('click', closeBar);
-    bar.append(tr, fp, fn, del, x);
+    bar.append(category, saveCategory, tr, fp, fn, del, x);
     bar.classList.add('show');
     return;
   }
   if (SELECTED) {
     bar.appendChild(mk('span', 'sel-text', SELECTED.text));
     const sel = document.createElement('select'); sel.id = 'newCat';
-    for (const c of CATEGORIES) { const o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o); }
+    for (const c of CATEGORIES) { const o = document.createElement('option'); o.value = c; o.textContent = categoryLabel(c); sel.appendChild(o); }
     const lab = document.createElement('select'); lab.id = 'newLabel';
     for (const l of ['FN', 'TRUTH', 'FP']) { const o = document.createElement('option'); o.value = l; o.textContent = l; lab.appendChild(o); }
     const add = mk('button', '', 'Добавить разметку'); add.addEventListener('click', addManualMark);
@@ -353,7 +382,7 @@ function renderMarksList() {
     const row = document.createElement('div');
     row.className = 'mark-row';
     const txt = document.createElement('span'); txt.className = 'txt'; txt.textContent = m.text;
-    const tag = document.createElement('span'); tag.className = 'tag ' + m.label; tag.textContent = m.label + ' · ' + m.category + (m.source === 'auto' ? ' · авто' : ' · ручная');
+    const tag = document.createElement('span'); tag.className = 'tag ' + m.label; tag.textContent = m.label + ' · ' + categoryLabel(m.category) + (m.source === 'auto' ? ' · авто' : ' · ручная');
     const b1 = document.createElement('button'); b1.className = 'small'; b1.textContent = 'TRUTH';
     b1.addEventListener('click', () => patchMark(m.id, {label: 'TRUTH'}));
     const b2 = document.createElement('button'); b2.className = 'small'; b2.textContent = 'FP';
@@ -376,6 +405,7 @@ document.getElementById('backupBtn').addEventListener('click', async () => {
 });
 document.getElementById('parts').addEventListener('mouseup', onBlockMouseUp);
 document.getElementById('parts').addEventListener('click', onBlockClick);
+document.getElementById('showAuto').addEventListener('change', () => { renderParts(); renderProgress(); });
 document.addEventListener('DOMContentLoaded', loadSamples);
 </script>
 </body>
