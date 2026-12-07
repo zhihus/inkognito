@@ -29,11 +29,19 @@ Every automatic detection SHALL include a stable `detector_id` that identifies i
 - **THEN** the result includes that detector's stable ID
 
 ### Requirement: Classify person names using context
-The system SHALL use redmadrobot-rnd/rubert-base-pii-ner through a project-owned Hugging Face transformers adapter as the primary model candidate source for `PERSON_NAME`, consuming its `FIRST_NAME`, `LAST_NAME`, and `MIDDLE_NAME` labels. Natasha NamesExtractor/morphology and Slovnet morphology MAY supplement candidate generation and inflection analysis. A shape or model match alone SHALL remain an unreviewed candidate. Roles, organization names, headings, and codes SHALL NOT be classified as names solely because a model matched them. The adapter SHALL preserve exact offsets against the original canonical block and SHALL NOT use PII Guard's normalizing anonymization/engine path.
+The system SHALL generate `PERSON_NAME` candidates with the pinned ruBERT PII model. Context and supporting morphology MAY refine candidates; a model or name-shape match alone SHALL NOT confirm a person.
+
+#### Scenario: Model person labels are assembled
+- **WHEN** the model emits FIRST_NAME, LAST_NAME, or MIDDLE_NAME labels
+- **THEN** the adapter combines supported contiguous name parts into a PERSON_NAME candidate and retains the exact source span
 
 #### Scenario: Name is identified in a person field
 - **WHEN** a name candidate appears in an author or last-editor property
 - **THEN** the result is classified as `PERSON_NAME` and linked to the property locator
+
+#### Scenario: Supporting morphology is not identity proof
+- **WHEN** Natasha/Slovnet morphology produces a similar inflected name form
+- **THEN** the system uses it only as supporting candidate evidence and does not merge person entities without contextual identity evidence
 
 #### Scenario: Name-shaped phrase is ambiguous
 - **WHEN** a multiword pattern also could be an organization, role, heading, or ordinary phrase
@@ -44,7 +52,15 @@ The system SHALL use redmadrobot-rnd/rubert-base-pii-ner through a project-owned
 - **THEN** the result links to that entity without changing the source span or making the replacement token inflect
 
 ### Requirement: Classify contact candidates conditionally
-The system SHALL extract email and Russian telephone candidates using the approved Python regular expressions. It SHALL pass telephone candidates to `phonenumbers` for parsing/validation (using `RU` as the default region only for national-format values without an international country code). `phonenumbers` SHALL NOT be used as the sole candidate extractor. An invalid parse/validation result SHALL remain available as candidate evidence for review rather than silently erasing the regex hit. The system SHALL classify a contact as personal data only when it identifies or is linked to an identifiable person; a generic organization contact SHALL remain unresolved until reviewed.
+The system SHALL extract email and Russian telephone candidates with the approved Python regular expressions. Telephone candidates SHALL be checked with `phonenumbers`; a contact is personal data only when it identifies or is linked to an identifiable person.
+
+#### Scenario: National-format telephone uses the Russian region
+- **WHEN** a regex candidate is a national-format Russian telephone without an international country code
+- **THEN** phonenumbers parses it using RU as the default region and returns validation evidence without replacing the original candidate span
+
+#### Scenario: Invalid telephone candidate is retained
+- **WHEN** phonenumbers cannot parse or validate a regex telephone candidate
+- **THEN** the candidate remains available for human review and is not silently discarded
 
 #### Scenario: Contact is linked to an employee
 - **WHEN** an email or phone candidate is associated with a named employee or an individual contact field
@@ -55,7 +71,7 @@ The system SHALL extract email and Russian telephone candidates using the approv
 - **THEN** the system does not assert personal-data status from the regex alone and marks the result for contextual review
 
 ### Requirement: Classify employee work context with relationships
-The system SHALL identify role, department, shift, schedule, work allocation, output, and labor-measure candidates as `EMPLOYEE_WORK_CONTEXT` using project-owned Python `re` patterns and structural/context rules over OOXML content extracted by `lxml`. A keyword hit alone SHALL NOT establish personal-data status. When a table or surrounding text links a work value to an employee, the result SHALL preserve the employee and row/group relationship. Project confidentiality and statutory trade-secret status SHALL be separate classifications.
+The system SHALL identify `EMPLOYEE_WORK_CONTEXT` candidates with project-owned Python `re` patterns and OOXML structural/context rules. A keyword alone SHALL NOT establish personal-data status; linked work values SHALL retain employee and row/group relationships.
 
 #### Scenario: Work row is linked to an employee
 - **WHEN** a structured work row contains or inherits an identifiable employee association
@@ -81,7 +97,11 @@ The system SHALL use project-owned Python `re` rules and sample-derived patterns
 - **THEN** the code is found as one candidate form, surrounding spaces are excluded, internal spaces are preserved, and original block offsets remain correct
 
 ### Requirement: Detect organization candidates contextually
-The system SHALL detect organization candidates for `DOCUMENT_ORG` using Slovnet `NewsNERTagger` ORG spans and the approved legal-entity regular expression, together with document/property context. News-trained model output on technical specifications SHALL remain a candidate and SHALL NOT by itself confirm an organization identity. Document titles and standalone department labels SHALL be handled by the existing contextual and property rules. A department value tied to an employee's work assignment SHALL be `EMPLOYEE_WORK_CONTEXT`. These values SHALL NOT be classified as personal data without person linkage.
+The system SHALL create `DOCUMENT_ORG` candidates using Slovnet `NewsNERTagger` ORG spans, the approved legal-entity regex, and document/property context. News-trained model output alone SHALL NOT confirm organization identity.
+
+#### Scenario: Slovnet organization span is a candidate
+- **WHEN** NewsNERTagger emits an ORG span in a technical specification
+- **THEN** the system records a DOCUMENT_ORG candidate with its source span and requires contextual review
 
 #### Scenario: Organization name is found
 - **WHEN** a legal-entity pattern matches
@@ -164,9 +184,19 @@ The system SHALL distinguish `NEW`, `TRUTH`, `FP`, and `FN` and preserve importe
 - **THEN** its original fields and history remain intact, its detector IDs stay unknown, and it is excluded from detector-specific metrics until reviewed
 
 ### Requirement: Load the MVP name model reproducibly and offline
-The PERSON_NAME model and tokenizer SHALL be pinned to immutable revisions and recorded artifact hashes together with locked Python package versions. Model files SHALL be provisioned before processing. Runtime loading SHALL use local-only mode (local_files_only=true) and SHALL NOT download, resolve, or contact external model services.
+The PERSON_NAME model, tokenizer, and Python runtime dependencies SHALL be pinned to immutable revisions/hashes and provisioned before processing. Inference SHALL run offline and fail closed if artifacts or exact source offsets are unavailable.
 
-The adapter SHALL use a fast tokenizer offset_mapping against the original canonical block string. It SHALL NOT pass text through PII Guard Engine/Anonymizer normalization, because that path may change string length and returns offsets for normalized text. The adapter SHALL preserve canonical offsets across overlapping windows and merge fragments deterministically. If the required model artifacts are missing, the immutable revision cannot be verified, or offsets cannot be mapped exactly to the canonical input, the name detector SHALL fail closed and the job SHALL NOT claim successful detector coverage.
+#### Scenario: Tokenizer offsets refer to original text
+- **WHEN** the adapter tokenizes a canonical source block
+- **THEN** it uses a fast tokenizer offset_mapping whose spans refer to that original block, not to normalized or rewritten text
+
+#### Scenario: PII Guard normalization is bypassed
+- **WHEN** the name model is invoked for an Inkognito job
+- **THEN** the adapter does not call PII Guard Engine/Anonymizer preprocessing or replacement APIs
+
+#### Scenario: Overlapping model windows are merged
+- **WHEN** a text block exceeds the model token limit and is processed in overlapping windows
+- **THEN** offsets remain relative to the complete canonical block and duplicate/fragmented detections are merged deterministically
 
 #### Scenario: Model runs from local pinned artifacts
 - **WHEN** a job starts with the required model files and locked versions installed

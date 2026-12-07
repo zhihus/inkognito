@@ -40,7 +40,7 @@ The MVP detector stack is deliberately narrow and class-specific:
 
 | Semantic class | Required candidate source / tool | Role and boundary |
 |---|---|---|
-| PERSON_NAME | redmadrobot-rnd/rubert-base-pii-ner through Hugging Face transformers (AutoTokenizer + AutoModelForTokenClassification) | Primary model candidate source for FIRST_NAME, LAST_NAME, and MIDDLE_NAME. Use a project-owned adapter that preserves offsets in the original canonical block. |
+| PERSON_NAME | redmadrobot-rnd/rubert-base-pii-ner through Hugging Face transformers + PyTorch (AutoTokenizer + AutoModelForTokenClassification) | Primary model candidate source for FIRST_NAME, LAST_NAME, and MIDDLE_NAME. Use a project-owned adapter that preserves offsets in the original canonical block. |
 | PERSON_CONTACT | Python standard-library re; phonenumbers for phone parsing/validation | Regex extracts email/phone candidates. phonenumbers parses and validates phone candidates after extraction; validity does not establish personal-data status. Email remains regex-based in the MVP. |
 | EMPLOYEE_WORK_CONTEXT | Python standard-library re plus project-owned structural/context rules over lxml-extracted OOXML | Uses table row/cell structure, employee associations, property names, and surrounding text; no separate pretrained detector. |
 | INTERNAL_COMMERCIAL | Python standard-library re plus project-owned sample-derived rules | Detects the approved code/configuration/formula patterns. No external dictionary engine is required in the MVP. |
@@ -50,6 +50,8 @@ The MVP detector stack is deliberately narrow and class-specific:
 Natasha components already named in this design (NamesExtractor and morphology support) may supplement name candidate generation and Russian inflection analysis; Slovnet morphology may support the same task. Neither may independently establish that two mentions identify the same person. All candidate sources emit the shared Detection contract and exact offsets against the canonical source block.
 
 The ruBERT model is loaded directly through transformers, using a fast tokenizer and its source-text offset_mapping. Long blocks are processed with overlapping windows (initial baseline: max_length=512, stride=128); fragments across window boundaries are merged deterministically before results are emitted. Confidence filtering and merging parameters are configuration values to be calibrated on Inkognito's reviewed gold set; benchmark scores published for another corpus are not Inkognito acceptance evidence. The model revision, tokenizer revision, package versions, and model artifact hashes MUST be pinned before implementation is accepted. Model and tokenizer files are installed locally before a job starts; runtime loading MUST use local-only mode and MUST NOT attempt a network download.
+
+The Slovnet NewsNERTagger model artifact is also pinned to an immutable revision/hash and provisioned locally before processing; its runtime MUST NOT download model files. Optional Natasha resources, when enabled, are provisioned the same way.
 
 The high-level PII Guard anonymization/engine path MUST NOT be used for MVP detection or replacement. Its documented preprocessing changes text length and its offsets refer to normalized_text, not the original submitted string. Inkognito MUST NOT use pii_guard.Engine.anonymize(), its Anonymizer, or its normalization/replacement path. The model weights may be used directly as described above; the PII Guard rule layer is reserved for the deferred catalog below. The GPLv3 gender-guesser extra MUST NOT be installed.
 
