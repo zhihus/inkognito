@@ -1,0 +1,46 @@
+format_version: 1
+project:
+  name: "inkognito"
+  tracks: mixed
+  created: "2026-12-07"
+components:
+  todoing:
+    enabled: true
+  openspec:
+    enabled: true
+context_files:
+  agents:
+    enabled: true
+  llm-navigation:
+    enabled: true
+  versioning:
+    enabled: true
+  releases:
+    enabled: false
+  logging:
+    enabled: true
+  code-rules:
+    enabled: true
+  test-rules:
+    enabled: true
+  commit-rules:
+    enabled: true
+  version:
+    enabled: true
+  llmignore:
+    enabled: true
+checks:
+  workflow_preflight:
+    enabled: false
+  git_hooks:
+    enabled: false
+  git_checks:
+    enabled: false
+  openspec_validation:
+    enabled: false
+  tests:
+    enabled: false
+  review_gate:
+    enabled: false
+  additional_gates:
+    enabled: false

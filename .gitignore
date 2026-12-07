@@ -9,3 +9,9 @@ research-scratch/
 markup-store/
 markup-backups/
 *.log
+
+# Manifest temporary workspace
+temp/
+
+# Manifest / Todoing local state
+.todoing/

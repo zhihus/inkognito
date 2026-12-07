@@ -1,0 +1,39 @@
+# LLM Navigation Map
+
+**inkognito** — local-first project for anonymizing DOCX technical specifications. No build step; runs from source; tests via `pytest tests/` where applicable.
+
+## Entry point and policy
+
+- Mandatory rules: `AGENTS.md` (canonical, mandatory for main agent and all subagents).
+- This file is navigation only — never policy. If it conflicts with `AGENTS.md`, `AGENTS.md` wins.
+
+## Project layout
+
+* `docs/` — requirements and usage docs (`markup-guide.md`, `markup-limitations.md`, `markup-storage-format.md`, `image-anonymization-requirements.md`, `research/`).
+* `openspec/` — spec-driven workflow: `config.yaml` (config), `changes/` (in-flight changes and `archive/`), `specs/` (current specs; currently empty).
+* `tools/markup/` — markup tool (Python): `markup_core.py`, `markup_server.py`, `index.html`.
+* `tests/` — tests (`tests/test_markup.py`).
+* `research-scratch/` — local scratch only (gitignored, never commit).
+* `README.md` — short project overview.
+
+## Rules (read before matching work)
+
+* Workflow/entry: `AGENTS.md`
+* Access boundaries: `.llmignore` (read first)
+* Code: `CODE_RULES.md` · Tests: `TEST_RULES.md` · Logging: `LOG_RULES.md`
+* Commits / publication: `COMMIT_RULES.md` · Versioning: `VERSIONING.md` (base version: `VERSION`)
+* Manifest config: `.manifest/settings.yaml` (read-only reference; never edit)
+
+## Branch
+
+Canonical working branch: `Develop`. `main` is the default branch — do not develop there or change it.
+
+## OpenSpec
+
+- Config: `openspec/config.yaml`
+- Current change: `openspec/changes/inkognito-mvp-local-docx-anonymization/` (see its `README.md`, `proposal.md`, `design.md`, `tasks.md`)
+- Specs: `openspec/specs/` (currently empty)
+
+## Do not
+
+Do not commit source documents, personal data, customer data or temp artifacts. Do not treat this map as policy.
