@@ -29,7 +29,7 @@ The system SHALL enumerate core/app/custom document properties and relevant text
 - **THEN** each value is available to the detector pipeline through its semantic key or object locator
 
 ### Requirement: Process metadata by semantic property
-The system SHALL classify metadata by property key, never block order. The seed mapping SHALL cover core creator/editor, title and timestamps; app manager, company and `TitlesOfParts`; and custom `KSOProductBuildVer`. Other textual property names and values SHALL pass through enabled detectors and contextual review.
+Metadata SHALL be classified by semantic property key, never by block order. Seed mappings cover core creator/editor/title/timestamps; app company and `TitlesOfParts`; and custom `KSOProductBuildVer`. Other textual properties pass through enabled detectors and review.
 
 #### Scenario: Properties are reordered or absent
 - **WHEN** metadata properties appear in a different order or a mapped property is absent
@@ -39,31 +39,50 @@ The system SHALL classify metadata by property key, never block order. The seed 
 - **WHEN** a textual property outside the seed mapping or the unmarked `ICV` property contains a detector candidate
 - **THEN** the candidate is reviewed by the common pipeline and is not assigned the seed's class solely by property position
 
+#### Scenario: App Manager is not assumed to be a seed
+- **WHEN** `app.Manager` is present
+- **THEN** it receives no assumed seed mapping and is handled through enabled detectors and contextual review
+
 #### Scenario: Metadata value cannot be inspected
 - **WHEN** a property name or value cannot be enumerated or safely handled
 - **THEN** the job requires review or is `UNVERIFIED`, and does not release a final anonymized output
 
 ### Requirement: Treat image content as opaque
-The system MUST NOT run OCR, visual recognition, logo recognition, classification, or image-content extraction on any raster or vector image, diagram, screenshot, header/footer image, or OLE preview. Each supported image placement SHALL be replaced as a whole by a neutral graphical placeholder containing only an opaque ID and SHALL preserve its display dimensions, position, cropping, anchoring, and placement geometry.
+The system MUST NOT inspect image pixels with OCR, visual recognition, logo recognition, classification, or other image-content extraction. Each supported image placement SHALL be replaced as a whole by a neutral graphical placeholder that preserves its available geometry.
 
 #### Scenario: Image placement is replaced
 - **WHEN** a DOCX image placement is processed
-- **THEN** the output contains a neutral graphical placeholder with only a placement ID and preserved geometry, with no source image bytes or derived preview bytes
+- **THEN** the output contains a neutral graphical placeholder with preserved geometry and no source image bytes or derived preview bytes
 
 #### Scenario: Image pixels are never inspected
-- **WHEN** an image is encountered in any supported DOCX part
+- **WHEN** a raster/vector image, diagram, screenshot, header/footer image, or OLE preview is encountered
 - **THEN** no OCR or visual-analysis stage receives the image content
+
+#### Scenario: Placement geometry is preserved
+- **WHEN** a supported image placement is replaced
+- **THEN** its display dimensions, position, crop, anchor, and available placement geometry are preserved by the placeholder
+
+### Requirement: Discard original image data after replacement
+The system SHALL remove original image bytes and derivatives from the output DOCX and SHALL NOT create a separate copy of them in job artifacts.
+
+#### Scenario: Original image parts are removed
+- **WHEN** image replacement is complete
+- **THEN** the output package and generated job artifacts contain no original image bytes or derived previews
 
 #### Scenario: Textual image attributes are processed
 - **WHEN** an image or drawing has alternative text, title, description, or another supported textual attribute
 - **THEN** the attribute is processed through the text detection/review/replacement pipeline separately from image pixels
 
 ### Requirement: Remove embedded OLE payloads safely
-The system SHALL NOT recursively process embedded DOCX, XLSX, PDF, or other documents in the MVP. It SHALL remove each supported OLE embedded payload and its preview, relationships, and content-type references, replacing it with a neutral placeholder at the original location while preserving available geometry. The output SHALL NOT be described as an anonymized embedded document. It SHALL fail closed for an OLE form or relationship it cannot safely remove.
+The system SHALL treat supported OLE embedded objects as opaque and SHALL NOT recursively process their contents. It SHALL remove supported payloads, previews, relationships, and content-type references and replace them with neutral placeholders preserving available geometry. It SHALL NOT claim embedded documents were anonymized. Unsupported or unresolved objects SHALL result in `UNVERIFIED`.
 
 #### Scenario: Supported OLE object is replaced
 - **WHEN** the package contains a supported embedded OLE object
 - **THEN** the output contains no embedded source payload or OLE preview for that object, has no dangling relationship, and places a neutral geometry-preserving placeholder at its location
+
+#### Scenario: Sample-evidenced OLE families are handled
+- **WHEN** an embedded object has ProgID `Word.Document.12`, `Excel.Sheet.12`, or `Package` (OLE Compound)
+- **THEN** it is handled as an opaque payload, removed with its preview and package references, and replaced by a geometry-preserving placeholder without recursive processing
 
 #### Scenario: Embedded document is not recursively inspected
 - **WHEN** an OLE object contains an embedded DOCX, XLSX, PDF, or other document

@@ -17,7 +17,7 @@ Research describes sample-evidenced surfaces: body paragraphs and table rows; he
 - Reuse the same result and replacement contracts across detectors.
 - Fail closed when relevant content cannot be inspected, resolved, replaced, or verified.
 - Provide testable behavior grounded in the preliminary classification and nine sample structures.
-- Provide a minimal CLI-only candidate review and resume workflow bound to the exact source document.
+- Provide CLI-only candidate review, complete text browsing, manual missed-span annotation, and safe resume bound to the exact source document.
 
 ### Non-Goals
 
@@ -28,21 +28,21 @@ Research describes sample-evidenced surfaces: body paragraphs and table rows; he
 - Recursively process documents embedded inside OLE objects.
 - Add GUI/HTTP review, batch or streaming jobs, cloud processing, runtime LLMs, DLP, or complex access-control frameworks.
 - Detect addresses or other hypothetical data classes in this MVP.
-- Build a general de-anonymization feature. Image-specific restoration through a placement manifest is included because it was explicitly approved earlier; text tokens are not reversible.
+- Preserve original image bytes or derivatives after generating an image placeholder.
 
 ## Decisions
 
 ### 1. Use the approved Python/OOXML stack and a modular detector registry
 
-The CLI creates one job and passes a read-only source to a shared DOCX core. Python `zipfile` and `lxml` MUST be authoritative for package/XML traversal and modification. `python-docx` is auxiliary only. Apache Tika MUST NOT be included. Presidio and pii-guard are not required dependencies and may be considered only after experiments on the actual samples show practical value. The detector contract is `detect(text) -> list[Detection]`; independent registered detectors return a common result containing semantic class, source part and block/object locator, offsets where applicable, review state, and an entity key when linkage is established. Source values stay in job memory or are re-extracted from the unchanged, source-hash-verified DOCX. A common replacement provider consumes reviewed results; a verifier reopens and scans the produced package.
+The CLI creates one job and passes a read-only source to a shared DOCX core. Python `zipfile` and `lxml` MUST be authoritative for package/XML traversal and modification. `python-docx` is auxiliary only. Apache Tika MUST NOT be included. Presidio and pii-guard are not required dependencies and may be considered only after experiments on the actual samples show practical value. The detector contract is `detect(text) -> list[Detection]`; every automatic detection has a stable `detector_id`, semantic class, source part and block/object locator, offsets where applicable, review state, and an entity key when linkage is established. Source values stay in job memory or are re-extracted from the unchanged, source-hash-verified DOCX. A common replacement provider consumes reviewed results; a verifier reopens and scans the produced package.
 
 The registry is the extension boundary. Adding a detector or category must not require changes to the archive lifecycle, common result shape, or replacement contract. No runtime LLM or network service is used.
 
 ### 2. Provide a small CLI-only review/resume flow
 
-The production interface is CLI-only. `process <input.docx> <output.docx>` inventories the document and runs detectors; unresolved candidates persist a local job checkpoint and return `REVIEW_REQUIRED` without releasing a final DOCX. `review <job-id> --input <original.docx>` displays a candidate with a short source context in the terminal and accepts `TRUTH`, `FP`, or an added missed span (`FN`) with one of the six semantic classes and the applicable confidentiality/legal statuses. `resume <job-id> --input <original.docx>` continues after all review decisions.
+The production interface is CLI-only. `process <input.docx> <output.docx>` inventories the document and runs detectors; unresolved candidates persist a local job checkpoint and return `REVIEW_REQUIRED` without releasing a final DOCX. Review can list every extracted text-bearing part/block and display a selected block's complete text, including blocks with no candidates, across body text, tables, headers, footers, notes, comments, fields, metadata, and supported custom XML. A reviewer selects missed spans by stable block locator and offsets, assigns a semantic class and known missed-by detector ID(s), and records them as `FN`. Candidate decisions `TRUTH`/`FP` remain linked to the originating detector ID. Source text is display-only in the local interactive session and is not written to logs, reports, or checkpoints. Candidate disposition completion is reported separately from full-text review coverage. Resume uses `resume <job-id> --input <original.docx> --output <output.docx>`.
 
-The checkpoint stores only the source SHA-256, job/schema versions, stable part/block locators, offsets, detector IDs, review decisions, semantic class, entity links, and replacement tokens needed to resume. It does not store matched source text or context snippets. Review/resume reopens the original, verifies its SHA-256, and re-extracts context. A hash mismatch refuses to reuse offsets and requires a new job. Review-state updates are atomic and remain outside Git. The research web annotation server is not reused as production UI.
+The checkpoint stores only the source SHA-256, checkpoint schema version, extractor version, locator-contract version, stable part/block locators, offsets, detector IDs, review decisions, semantic class, entity links, and replacement tokens needed to resume. It does not store matched source text or context snippets. Review/resume reopens the original, verifies its SHA-256, and re-extracts text. Resume proceeds only when the hash matches and saved locators are compatible; otherwise it refuses stale offsets and requires a new job or fresh review. Review-state updates are atomic and remain outside Git. The research web annotation server is not reused as production UI.
 
 ### 3. Treat six semantic classes as the current detector scope
 
@@ -95,12 +95,13 @@ Metadata extraction and classification use the underlying property key and human
 | `core.creator`, `core.lastModifiedBy` | `PERSON_NAME` |
 | `core.created`, `core.modified`, `core.lastPrinted` | `FILE_METADATA`; personal-data relation is contextual. The annotation UI's `PERSON` value is a conservative label, not a final legal conclusion. |
 | `core.title`, `app.TitlesOfParts`, `custom.KSOProductBuildVer` | `INTERNAL_COMMERCIAL` / project confidential |
-| `app.Manager` | `PERSON_NAME` |
 | `app.Company` | `DOCUMENT_ORG`; apply the user's project confidentiality label where appropriate. |
 | `app.Template`, `app.Application`, `app.HyperlinkBase`, and other textual properties | Run enabled detectors and classify by property/context; do not infer confidentiality from presence alone. |
 | `custom.ICV` | Run enabled detectors but do not assign the seed's confidentiality label; it was unmarked in the seed. |
 
 Only properties present in a target file are processed. All textual property names and values are inventoried; candidates use the same review pipeline as document text. Unclassified candidate values require review. Property order is never used as a fallback.
+
+`app.Manager` is not included in the seed mapping: available research does not establish whether the property is present in any original sample, so no sample-specific classification is asserted. If extracted, it is handled only by generic enabled detectors and contextual review.
 
 ### 6. Separate project confidentiality from legal and personal-data status
 
@@ -110,15 +111,15 @@ Each result carries a semantic class, a personal-data determination (`yes`, `no`
 
 The detector output records the employee group and row/cell locators for structured work data. All reviewed occurrences of the same established person use the same job-scoped, non-inflecting pseudonym. Identity resolution may use context and morphological normalization, but different people MUST NOT be merged merely because their surnames match. Ambiguous identity matches require review. The related work-context fields remain associated with the pseudonym in the output; the implementation MUST NOT reorder rows or sever grouping, and MUST replace each classified confidential source value rather than retain it for visual continuity. Other sensitive values receive type-specific, non-inflecting tokens, for example `[ФИО_1]`, `[ТЕЛЕФОН_1]`, and `[EMAIL_1]`. Tokens contain no source value and are stable within one document only.
 
-Other sensitive text values use a type-specific neutral token, consistently reused for repeated instances of the same reviewed value within a job (for example `[ДОЛЖНОСТЬ_1]`, `[СМЕНА_1]`, or `[КОД_1]`). Tokens MUST NOT embed source text or inflect. The job-scoped text mapping is cleared at job completion and is not written into logs or the output DOCX. Reversible mapping is required for images only in this MVP.
+Other sensitive text values use a type-specific neutral token, consistently reused for repeated instances of the same reviewed value within a job (for example `[ДОЛЖНОСТЬ_1]`, `[СМЕНА_1]`, or `[КОД_1]`). Tokens MUST NOT embed source text or inflect. The job-scoped text mapping is cleared at job completion and is not written into logs or the output DOCX.
 
-### 8. Make image handling opaque and manifest-based
+### 8. Replace image placements without retaining originals
 
-Images, diagrams, screenshots, vector drawings, inline art, header/footer images, and OLE preview pictures are never OCRed or visually classified. Every placement is replaced with a neutral `IMG-<id>` placeholder. A placement has a unique ID even when several placements reference the same media bytes. The placeholder preserves display dimensions and placement geometry. A separate local restoration manifest maps the placement ID to original bytes and geometry; it is protected as sensitive data and is never embedded in the DOCX or committed.
+Images, diagrams, screenshots, vector drawings, inline art, header/footer images, and OLE preview pictures are never OCRed or visually classified. Every supported placement is replaced with a neutral graphical placeholder. The placeholder preserves display dimensions, position, cropping, anchoring, and available placement geometry. Original image bytes and derivatives are removed from the DOCX and are not copied to job artifacts.
 
-For OLE objects, local package inventory confirms six OLE-containing samples and seven embedded parts. The implementation removes each embedded part and its preview, relationships, and content-type overrides, then inserts a neutral placeholder at the original location while preserving available geometry. The MVP does not recurse into embedded documents and makes no claim that their internal contents were anonymized. Unknown OLE forms or unresolved package references block verified output.
+The research evidence identifies three OLE families: `Word.Document.12` in SAMPLE-02, SAMPLE-03, SAMPLE-07, and SAMPLE-08; `Excel.Sheet.12` in SAMPLE-06; and `Package` (OLE Compound) in SAMPLE-09. These are treated as opaque objects. The implementation removes each supported payload and its preview, relationships, and content-type overrides, then inserts a neutral placeholder at the original location while preserving available geometry. The MVP does not recurse into embedded documents and makes no claim that their internal contents were anonymized. Unsupported or unresolved objects block verified output.
 
-Image processing is limited to the placement forms supported in the samples (inline DrawingML and OLE preview shapes), while retaining the available dimensions, position, crop, anchor, and geometry fields required by the approved requirement. It is not a general graphics engine. The prior user request explicitly approved restoring an anonymized image by its opaque placement ID and geometry; therefore a separate image-only restoration manifest is in scope. No general document/text de-anonymization is in scope.
+Image processing is limited to the placement forms supported in the samples (inline DrawingML and OLE preview shapes), while retaining the available dimensions, position, crop, anchor, and geometry fields required by the approved requirement. It is not a general graphics engine. Original image bytes and derivatives are discarded after replacement.
 
 ### 9. Fail closed on incomplete coverage
 
@@ -169,7 +170,6 @@ Text nodes, field instructions/results, metadata property names and values, cust
 - [Unreviewed candidates may be missed or falsely classified] → Keep candidates distinct from reviewed results and block final output while candidates require decisions.
 - [customXml is not fully understood] → Reuse the detector pipeline for parsable text and return `UNVERIFIED` for unsupported structures.
 - [Placeholder or OLE rewrites can break OOXML relationships/layout] → Verify relationship closure, XML parseability, geometry, and package integrity; require Word-open validation before claiming that gate passes.
-- [A protected image manifest can restore sensitive source images] → Keep it local, separate, excluded from Git, and outside the anonymized DOCX.
 - [Nine samples are too few for reliable corpus-level quality thresholds] → Report metrics only after human review; keep threshold decisions open.
 
 ## Migration Plan

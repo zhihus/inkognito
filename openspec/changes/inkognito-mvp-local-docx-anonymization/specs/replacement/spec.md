@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines shared replacement behavior for reviewed text candidates and reversible opaque image placeholders while preserving document structure and required entity relationships.
+Defines shared replacement behavior for reviewed text candidates and neutral image placeholders while preserving document structure and required entity relationships.
 
 ## ADDED Requirements
 
@@ -48,27 +48,23 @@ The system SHALL reuse the same job-scoped replacement token for repeated review
 - **WHEN** a confirmed name occurs in an inflected grammatical form
 - **THEN** the complete matched source span is replaced by the same non-inflecting token used for the established entity
 
-### Requirement: Replace image placements with opaque references
-The system SHALL assign each placement a unique opaque ID, replace it with a neutral graphical placeholder, and preserve its display dimensions and placement geometry. Original bytes and geometry SHALL be stored in a separate local image manifest. No general document or text-token restoration feature is included.
+### Requirement: Replace images with neutral placeholders
+The system SHALL replace each supported image placement with a neutral graphical placeholder that preserves display dimensions, position, cropping, anchoring, and available placement geometry. It SHALL remove original image bytes and derivatives from the output and SHALL NOT create a separate copy of them.
 
-#### Scenario: Repeated media has multiple placements
-- **WHEN** the same image resource is placed more than once or with different dimensions
-- **THEN** each placement has its own ID and manifest geometry and can be restored to its corresponding location and size
+#### Scenario: Image placement is replaced
+- **WHEN** a supported image placement is anonymized
+- **THEN** a neutral graphical placeholder remains at its location with preserved geometry and the output package contains no original image bytes or derivatives
 
 #### Scenario: Image placement geometry is retained
 - **WHEN** a supported image placement is anonymized
 - **THEN** its dimensions, position, crop, anchor, and supported placement geometry are recorded and preserved by the placeholder
 
-#### Scenario: Image restoration ID is unknown
-- **WHEN** de-anonymization requests an image placement ID absent from the manifest
-- **THEN** the operation fails explicitly and does not select an image by filename, dimensions, or nearest match
-
 #### Scenario: Placeholder is inspected
 - **WHEN** an output DOCX or extracted text is inspected
-- **THEN** the graphical placeholder contains only the opaque ID and no source filename, path, caption, OCR text, alt text, or direct external link
+- **THEN** the placeholder contains no source filename, path, caption, OCR text, alt text, or direct external link
 
 ### Requirement: Do not persist text-source mapping in output artifacts
-The system SHALL keep source text and job-scoped text replacement mappings out of the output DOCX, logs, and machine-readable result summary. It SHALL clear in-memory text mapping state at job completion. The image restoration manifest SHALL remain separate and protected as sensitive data.
+The system SHALL keep source text and job-scoped text replacement mappings out of the output DOCX, logs, and machine-readable result summary. It SHALL clear in-memory text mapping state at job completion.
 
 #### Scenario: Job completes
 - **WHEN** a job terminates with any status

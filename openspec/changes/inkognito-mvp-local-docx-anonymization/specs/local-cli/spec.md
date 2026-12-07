@@ -44,12 +44,35 @@ The CLI SHALL provide commands to view review candidates with source context, ma
 
 #### Scenario: Add a missed span
 - **WHEN** a user adds a span the detector missed
-- **THEN** the CLI records it as `FN` with its offsets and reviewed semantic class without changing the research annotation store
+- **THEN** the CLI records it as `FN` with stable block locator, start/end offsets, reviewed semantic class, and known missed-by detector ID(s), even when no automatic candidate exists, without changing research annotation history
 
 #### Scenario: Resume after interruption
 - **WHEN** the user resumes a saved review job with the matching original DOCX
-- **THEN** the CLI reopens the source, restores saved decisions, and continues from the first unresolved review item
+- **THEN** the CLI reopens the source, restores saved decisions, and continues from the first unresolved review item using `resume <job-id> --input <original.docx> --output <output.docx>`
 
 #### Scenario: Review is complete
-- **WHEN** every candidate has a disposition and required semantic decisions are complete
+- **WHEN** every automatic candidate has a disposition and required semantic decisions are complete
 - **THEN** the CLI continues replacement and verification; it releases a final DOCX only if the result is `ANONYMIZED`
+
+### Requirement: Browse all extracted text during review
+The CLI SHALL support listing extracted text-bearing parts/blocks, viewing complete selected blocks with or without candidates, and selecting spans by stable locator and offsets. Source text is display-only in interactive local review and SHALL NOT enter logs, reports, or checkpoints. Candidate completion SHALL be reported separately from full-text review coverage.
+
+#### Scenario: Browse a block without candidates
+- **WHEN** the reviewer lists text-bearing blocks and selects one with no automatic candidates
+- **THEN** the CLI displays its complete text and stable locator so a missed value can be selected manually
+
+#### Scenario: Navigate extracted surfaces
+- **WHEN** the reviewer browses an extracted document
+- **THEN** the CLI provides the present supported text-bearing blocks across body, tables, headers, footers, notes, comments, fields, metadata, and supported custom XML
+
+#### Scenario: Select a manual span
+- **WHEN** the reviewer supplies a stable block locator and start/end offsets for a text span
+- **THEN** the CLI accepts that span for manual `FN` review without requiring an automatic detection
+
+#### Scenario: Source text is viewed interactively
+- **WHEN** the CLI displays a selected block during local review
+- **THEN** its source text is shown only in the interactive session and is absent from logs, reports, and checkpoints
+
+#### Scenario: Review status is reported
+- **WHEN** all automatic candidates have decisions but full-text blocks remain unreviewed
+- **THEN** the CLI reports candidate disposition completion and full-text coverage separately

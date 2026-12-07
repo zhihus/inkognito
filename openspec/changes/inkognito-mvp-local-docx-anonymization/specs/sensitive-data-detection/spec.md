@@ -7,7 +7,7 @@ Defines modular, context-aware candidate detection for the six semantic classes 
 ## ADDED Requirements
 
 ### Requirement: Use a common detector registry and result model
-The system SHALL register independent detector modules behind a common interface. Each result SHALL include the semantic class, source part and block/object locator, source span or property key, review state, and an entity key when a relationship is established. Adding a detector SHALL NOT require changing the document-processing lifecycle or common replacement interface.
+The system SHALL register independent detector modules behind a common interface and common result schema. Adding a detector SHALL NOT require changing the document-processing lifecycle or common replacement interface.
 
 #### Scenario: Multiple detectors process a document
 - **WHEN** a job runs with more than one detector enabled
@@ -16,6 +16,17 @@ The system SHALL register independent detector modules behind a common interface
 #### Scenario: A new category is registered
 - **WHEN** a new detector implementing the common interface is added
 - **THEN** the core can schedule it without changing package reading, status handling, or replacement contracts
+
+#### Scenario: Results share a common schema
+- **WHEN** any enabled detector emits an automatic result
+- **THEN** the result uses the common schema and includes its source locator/span
+
+### Requirement: Identify automatic detections
+Every automatic detection SHALL include a stable `detector_id` that identifies its detector/rule consistently across runs. Historical annotations SHALL NOT receive invented detector IDs.
+
+#### Scenario: Detection identity is recorded
+- **WHEN** any enabled detector emits an automatic result
+- **THEN** the result includes that detector's stable ID
 
 ### Requirement: Classify person names using context
 The system SHALL use Natasha/Slovnet candidate spans and contextual rules to detect full names, initials, and inflected forms as `PERSON_NAME` in document text and person-identifying metadata. A shape match alone SHALL remain an unreviewed candidate unless context or a human confirms it. Roles, organization names, headings, and codes SHALL NOT be classified as names solely because a name model matched them.
@@ -84,18 +95,22 @@ The system SHALL map core creator/last editor to `PERSON_NAME`, created/modified
 - **THEN** its full value receives the mapped candidate class and a property-key locator
 
 ### Requirement: Map app and custom metadata semantically
-The system SHALL map app manager to `PERSON_NAME`, app company to `DOCUMENT_ORG`, app `TitlesOfParts` and custom `KSOProductBuildVer` to project-confidential internal metadata. Unmapped textual properties and `ICV` SHALL pass through enabled detectors without inheriting a seed class.
+The system SHALL map app company to `DOCUMENT_ORG`, app `TitlesOfParts` and custom `KSOProductBuildVer` to project-confidential internal metadata. `app.Manager` is not a seed mapping because source-sample presence has not been established; if present, it SHALL pass through enabled detectors and contextual review. Other unmapped textual properties and `ICV` SHALL pass through enabled detectors without inheriting a seed class.
 
-#### Scenario: App or custom property is present
-- **WHEN** an app manager/company/title or custom build-version property is extracted
+#### Scenario: Mapped app or custom property is present
+- **WHEN** an app company/title or custom build-version property is extracted
 - **THEN** its semantic mapping is applied by property name and the full value remains addressable by that key
+
+#### Scenario: Unverified app Manager property is present
+- **WHEN** `app.Manager` is extracted
+- **THEN** it receives no seed classification and is evaluated only by enabled detectors and contextual review
 
 #### Scenario: Metadata property is absent or unmarked
 - **WHEN** a target lacks a mapped property or contains the unmarked `ICV` property
 - **THEN** the system does not invent a value or propagate a classification by block position; `ICV` remains eligible for contextual candidate detection
 
 ### Requirement: Preserve annotation states and legacy meaning
-The system SHALL distinguish `NEW`, `TRUTH`, `FP`, and `FN` and SHALL preserve imported legacy fields and spans. Semantic mapping and reviewer provenance SHALL be separate from the legacy category and `source` field.
+The system SHALL distinguish `NEW`, `TRUTH`, `FP`, and `FN` and preserve imported legacy fields, spans, and history. Semantic mapping and reviewer provenance SHALL be stored separately from legacy category and `source` fields.
 
 #### Scenario: Seed legacy marks are loaded
 - **WHEN** the 121 SAMPLE-01 user-entered marks are imported
@@ -120,6 +135,21 @@ The system SHALL distinguish `NEW`, `TRUTH`, `FP`, and `FN` and SHALL preserve i
 #### Scenario: Propagated marks are loaded
 - **WHEN** a previously propagated mark from SAMPLE-02..09 is imported
 - **THEN** the system preserves its legacy fields and does not count it as ground truth without independent human review
+
+### Requirement: Link annotations to detector identities
+`NEW` candidates, and their `TRUTH`/`FP` decisions, SHALL retain the originating detector ID. A manual `FN` SHALL identify known missed detector IDs and MAY link to multiple. Unknown legacy detector links SHALL remain unknown; no historical detector IDs are fabricated.
+
+#### Scenario: Candidate decision retains detector identity
+- **WHEN** an automatic `NEW` candidate is reviewed as `TRUTH` or `FP`
+- **THEN** its annotation retains the originating detector ID and source locator/span
+
+#### Scenario: Missed span is linked to detectors
+- **WHEN** a manual `FN` is added and the detector or detectors that missed it are known
+- **THEN** the annotation records those detector IDs once, including multiple IDs when applicable
+
+#### Scenario: Legacy detector identity is unknown
+- **WHEN** a historical `FN` has no known detector ID
+- **THEN** its original fields and history remain intact, its detector IDs stay unknown, and it is excluded from detector-specific metrics until reviewed
 
 ### Requirement: Do not add unsupported address detection
 The MVP SHALL NOT include an address detector because the current sample classification contains no verified address class or address pattern. The detector registry SHALL permit a future address detector without changing the core.

@@ -2,16 +2,16 @@
 
 ## Purpose
 
-Protects private documents, source values, annotation results, and image restoration material by keeping all processing local and excluding confidential artifacts from version control and logs.
+Protects private documents, source values, and annotation results by keeping all processing local and excluding confidential artifacts from version control and logs.
 
 ## ADDED Requirements
 
 ### Requirement: Keep confidential inputs and annotations outside Git
-The system and project workflow SHALL keep original DOCX samples, annotation stores/exports, extracted confidential values, job manifests containing source bytes, and generated confidential artifacts outside Git. They SHALL NOT be committed or pushed to any remote repository.
+The system and project workflow SHALL keep original DOCX samples, annotation stores/exports, extracted confidential values, job state, and source-derived artifacts outside Git. They SHALL NOT be committed or pushed to any remote repository.
 
 #### Scenario: Git scope is checked
 - **WHEN** a change is prepared for commit or push
-- **THEN** the staged and outgoing files contain no original samples, annotation data, extracted source values, local job outputs, or image restoration manifest
+- **THEN** the staged and outgoing files contain no original samples, annotation data, extracted source values, or local job outputs
 
 #### Scenario: A confidential artifact is in the proposed commit
 - **WHEN** repository checks identify a confidential artifact in the commit scope
@@ -25,7 +25,7 @@ The system SHALL process DOCX bytes, review state, temporary data, and verificat
 - **THEN** the log includes only job-safe identifiers, stage codes, status, and counts and excludes source values and local source paths
 
 ### Requirement: Clean temporary artifacts
-The system SHALL remove temporary extracted files, intermediate DOCX packages, and in-memory source-value mappings after success, review-required termination, unverified termination, or cancellation. A `REVIEW_REQUIRED` job SHALL retain only the minimal local checkpoint needed to resume; an explicitly requested image restoration manifest is a separate job artifact.
+The system SHALL remove temporary extracted files, intermediate DOCX packages, and in-memory source-value mappings after success, review-required termination, unverified termination, or cancellation. A `REVIEW_REQUIRED` job SHALL retain only the minimal local checkpoint needed to resume.
 
 #### Scenario: Review is pending
 - **WHEN** processing stops with `REVIEW_REQUIRED`
@@ -33,19 +33,31 @@ The system SHALL remove temporary extracted files, intermediate DOCX packages, a
 
 #### Scenario: Job completes or cannot be verified
 - **WHEN** processing completes or stops with `ANONYMIZED` or `UNVERIFIED`
-- **THEN** transient files and in-memory source-value mappings are absent; only explicitly designated results and approved image manifest artifacts remain
+- **THEN** transient files and in-memory source-value mappings are absent; only explicitly designated results remain
 
 #### Scenario: Cleanup fails
 - **WHEN** the system cannot remove a temporary artifact
 - **THEN** it reports cleanup failure without claiming successful anonymization
 
 ### Requirement: Bind review checkpoints to the original document
-The system SHALL bind every saved review checkpoint to the SHA-256 digest of the original DOCX. The checkpoint SHALL persist only stable part/block locators, offsets, detector IDs, review decisions, semantic class, entity links, and other state required to resume; it SHALL NOT persist source values or context snippets. Checkpoints SHALL remain outside Git.
+Checkpoints SHALL bind the original DOCX SHA-256, schema version, extractor version, and locator-contract version. They SHALL contain only resume state, never source text or context, and remain outside Git. Resume SHALL use the explicit input/output command contract and MUST refuse stale offsets when source or locator compatibility is unknown.
 
 #### Scenario: Matching source resumes
-- **WHEN** a checkpoint is resumed with a DOCX whose digest matches
+- **WHEN** a checkpoint is resumed with a DOCX whose digest matches and whose extractor and locator-contract versions are compatible
 - **THEN** the CLI reloads current source text from that document and applies saved decisions to the recorded locators
+
+#### Scenario: Checkpoint fields are bound and value-free
+- **WHEN** a review checkpoint is saved
+- **THEN** it records source SHA-256, schema, extractor, and locator-contract versions with stable locators, offsets, detector IDs, and review state, but no source values or context snippets
 
 #### Scenario: Changed source is supplied
 - **WHEN** the supplied DOCX digest differs from the checkpoint digest
 - **THEN** the system refuses to reuse saved offsets and requires a new job
+
+#### Scenario: Checkpoint or locator compatibility is unknown
+- **WHEN** checkpoint schema, extractor, or locator-contract compatibility cannot be established
+- **THEN** the system refuses resume without applying saved offsets and requires a new job or fresh review
+
+#### Scenario: Output path is explicit
+- **WHEN** a user resumes a review job
+- **THEN** the CLI requires both `--input <original.docx>` and `--output <output.docx>` and never overwrites the original

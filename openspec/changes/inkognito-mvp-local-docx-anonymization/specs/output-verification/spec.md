@@ -49,7 +49,7 @@ The system SHALL assign exactly one of `ANONYMIZED`, `REVIEW_REQUIRED`, or `UNVE
 - **THEN** that job may be `ANONYMIZED` while overall MVP acceptance remains unconfirmed
 
 ### Requirement: Calculate quality only from reviewed annotations
-The system SHALL calculate TP, FP, FN, Precision, Recall, and F1 by detector and semantic class only from a human-reviewed gold set. A legacy `FN` seed mark may contribute as a manually identified missed span only after its semantic class and relation to the evaluated detector have been reviewed. It SHALL distinguish confirmed annotation, candidate detection, false positive, false negative, and unreviewed result.
+The system SHALL calculate TP, FP, FN, Precision, Recall, and F1 by `detector_id` and semantic class only from a human-reviewed gold set. A gold `FN` contributes at most once to each explicitly associated missed detector ID. Legacy `FN` records without reviewed detector identity remain preserved and are excluded from detector-specific metrics. The evaluator SHALL distinguish confirmed, candidate, false-positive, false-negative, and unreviewed results.
 
 #### Scenario: Gold set is incomplete
 - **WHEN** annotation states or semantic categories remain unreviewed
@@ -62,6 +62,21 @@ The system SHALL calculate TP, FP, FN, Precision, Recall, and F1 by detector and
 #### Scenario: Metric denominator is zero
 - **WHEN** a metric has a zero denominator
 - **THEN** the report marks that metric undefined rather than substituting zero or one
+
+#### Scenario: Legacy FN detector identity is unknown
+- **WHEN** a legacy missed-span annotation has no reviewed detector link
+- **THEN** it remains in annotation history but is excluded from detector-specific FN and quality metrics
+
+### Requirement: Match reviewed annotations deterministically
+The evaluator SHALL match a detection to at most one reviewed annotation for its detector by document/job, stable locator, start/end offsets, semantic class, and `detector_id`. Identical same-detector spans SHALL count once; overlapping results from different detector IDs SHALL be evaluated independently.
+
+#### Scenario: Detection matches reviewed annotation
+- **WHEN** detection and reviewed annotation share the document/job, locator, exact offsets, semantic class, and detector ID
+- **THEN** they form one deterministic match for that detector
+
+#### Scenario: Overlapping detector outputs are scored
+- **WHEN** different detectors emit overlapping spans for the same source region
+- **THEN** each is matched only against its own detector-linked annotations, while identical same-detector duplicates count once
 
 ### Requirement: Keep quality thresholds unconfirmed until approved
 The system SHALL report corpus-level detector quality as unverified until the gold set and thresholds are approved. Recall SHALL be prioritized because missed confidential information is a critical risk. The system SHALL NOT apply a numeric pass threshold from a preliminary research recommendation.
@@ -91,3 +106,10 @@ The system SHALL report per-document processing status independently from overal
 #### Scenario: One document is fully processed before MVP acceptance
 - **WHEN** all checks for one document pass but the gold set or release gates remain incomplete
 - **THEN** the document may be `ANONYMIZED` while overall MVP acceptance remains unconfirmed
+
+### Requirement: Report full-text review coverage separately
+The system SHALL report candidate-disposition completion separately from human full-text review coverage. It SHALL NOT claim complete human review solely because all automatic candidates have dispositions.
+
+#### Scenario: Candidates are resolved but some blocks are unreviewed
+- **WHEN** every automatic candidate has a disposition but one or more extracted text blocks have not been reviewed
+- **THEN** candidate review may be reported complete, while full-text human review remains incomplete
