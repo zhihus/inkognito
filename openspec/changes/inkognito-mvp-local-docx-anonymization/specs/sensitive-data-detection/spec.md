@@ -137,7 +137,7 @@ The system SHALL distinguish `NEW`, `TRUTH`, `FP`, and `FN` and preserve importe
 - **THEN** the system preserves its legacy fields and does not count it as ground truth without independent human review
 
 ### Requirement: Link annotations to detector identities
-`NEW` candidates, and their `TRUTH`/`FP` decisions, SHALL retain the originating detector ID. A manual `FN` SHALL identify known missed detector IDs and MAY link to multiple. Unknown legacy detector links SHALL remain unknown; no historical detector IDs are fabricated.
+`NEW` candidates, and their `TRUTH`/`FP` decisions, SHALL retain the originating detector ID. Each reviewed `TRUTH` or manual `FN` SHALL link to a stable `gold_occurrence_id`; annotations for the same source occurrence share it across detectors, while repeated mentions have distinct IDs. A manual `FN` SHALL identify known missed detector IDs and MAY link to multiple. Unknown legacy detector links SHALL remain unknown; no historical detector IDs are fabricated.
 
 #### Scenario: Candidate decision retains detector identity
 - **WHEN** an automatic `NEW` candidate is reviewed as `TRUTH` or `FP`
@@ -145,7 +145,19 @@ The system SHALL distinguish `NEW`, `TRUTH`, `FP`, and `FN` and preserve importe
 
 #### Scenario: Missed span is linked to detectors
 - **WHEN** a manual `FN` is added and the detector or detectors that missed it are known
-- **THEN** the annotation records those detector IDs once, including multiple IDs when applicable
+- **THEN** the annotation records those detector IDs once, including multiple IDs when applicable, and a stable `gold_occurrence_id`
+
+#### Scenario: Positive mention is the same across detector annotations
+- **WHEN** multiple detectors produce TRUTH/FN annotations for one source occurrence
+- **THEN** the annotations share one `gold_occurrence_id` and retain their individual detector associations
+
+#### Scenario: Repeated mentions have separate occurrence IDs
+- **WHEN** the same entity occurs at different source offsets
+- **THEN** each mention receives a different `gold_occurrence_id`
+
+#### Scenario: Legacy occurrence identity is unknown
+- **WHEN** an imported legacy FN has no reviewed occurrence identity
+- **THEN** its history is preserved without an invented `gold_occurrence_id` and it remains excluded from occurrence-specific metrics until reviewed
 
 #### Scenario: Legacy detector identity is unknown
 - **WHEN** a historical `FN` has no known detector ID

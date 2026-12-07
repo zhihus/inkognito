@@ -40,7 +40,7 @@ The system SHALL remove temporary extracted files, intermediate DOCX packages, a
 - **THEN** it reports cleanup failure without claiming successful anonymization
 
 ### Requirement: Bind review checkpoints to the original document
-Checkpoints SHALL bind the original DOCX SHA-256, schema version, extractor version, and locator-contract version. They SHALL contain only resume state, never source text or context, and remain outside Git. Resume SHALL use the explicit input/output command contract and MUST refuse stale offsets when source or locator compatibility is unknown.
+Checkpoints SHALL bind the original DOCX SHA-256, schema version, extractor version, and locator-contract version. They SHALL persist each eligible block's `reviewed`/`unreviewed` state by stable locator, plus other resume state, but never source text or context; checkpoints remain outside Git. Resume SHALL refuse stale offsets or progress when source or locator compatibility is unknown.
 
 #### Scenario: Matching source resumes
 - **WHEN** a checkpoint is resumed with a DOCX whose digest matches and whose extractor and locator-contract versions are compatible
@@ -48,15 +48,19 @@ Checkpoints SHALL bind the original DOCX SHA-256, schema version, extractor vers
 
 #### Scenario: Checkpoint fields are bound and value-free
 - **WHEN** a review checkpoint is saved
-- **THEN** it records source SHA-256, schema, extractor, and locator-contract versions with stable locators, offsets, detector IDs, and review state, but no source values or context snippets
+- **THEN** it records source SHA-256, schema, extractor, and locator-contract versions with stable locators, offsets, detector IDs, gold occurrence IDs, candidate decisions, per-block review state, and reviewer-resolved match links, but no source values or context snippets
+
+#### Scenario: Block and match-resolution progress resumes
+- **WHEN** a compatible checkpoint is resumed after some blocks have been explicitly reviewed
+- **THEN** their `reviewed` states, remaining `unreviewed` states, and reviewer-resolved match links are restored from stable keys without storing block text
 
 #### Scenario: Changed source is supplied
 - **WHEN** the supplied DOCX digest differs from the checkpoint digest
-- **THEN** the system refuses to reuse saved offsets and requires a new job
+- **THEN** the system refuses to reuse saved offsets or block-review progress and requires a new job/fresh review with all eligible blocks `unreviewed`
 
 #### Scenario: Checkpoint or locator compatibility is unknown
 - **WHEN** checkpoint schema, extractor, or locator-contract compatibility cannot be established
-- **THEN** the system refuses resume without applying saved offsets and requires a new job or fresh review
+- **THEN** the system refuses resume without applying saved offsets or block-review progress and requires a new job or fresh review with blocks unreviewed
 
 #### Scenario: Output path is explicit
 - **WHEN** a user resumes a review job

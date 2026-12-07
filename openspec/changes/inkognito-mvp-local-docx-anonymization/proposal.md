@@ -6,9 +6,9 @@ Inkognito has nine private DOCX samples and a preliminary, sample-specific class
 
 ## What Changes
 
-- Specify a CLI workflow to process, review candidates, browse complete extracted text, add missed spans, save, and safely resume one DOCX job locally while leaving its source unchanged.
+- Specify a CLI workflow to process, disposition candidates, browse complete extracted text, explicitly confirm full-text review per block, add missed spans, save, and safely resume one DOCX job locally while leaving its source unchanged.
 - Define controlled OOXML traversal for the evidenced DOCX surfaces, revision acceptance, comment removal, opaque OLE/image handling, and safe outcomes for unsupported inputs.
-- Specify modular candidate detectors for the six semantic classes in the preliminary classification, with stable detector identities, deterministic annotation matching, context checks, and sample-derived patterns.
+- Specify modular candidate detectors for the six semantic classes in the preliminary classification, with stable detector identities, deterministic overlap-aware annotation matching and per-detector metrics, context checks, and sample-derived patterns.
 - Define consistent non-inflecting entity tokens, neutral image placeholders that preserve geometry, and exact-value plus structural post-processing verification.
 - Establish CLI-only human review/resume, per-job statuses, local privacy requirements, an explicit Microsoft Word release gate, and a separate human-reviewed annotation evaluation gate. Keep numeric performance thresholds unconfirmed until the gold set is reviewed and thresholds are approved.
 

@@ -49,7 +49,7 @@ The system SHALL assign exactly one of `ANONYMIZED`, `REVIEW_REQUIRED`, or `UNVE
 - **THEN** that job may be `ANONYMIZED` while overall MVP acceptance remains unconfirmed
 
 ### Requirement: Calculate quality only from reviewed annotations
-The system SHALL calculate TP, FP, FN, Precision, Recall, and F1 by `detector_id` and semantic class only from a human-reviewed gold set. A gold `FN` contributes at most once to each explicitly associated missed detector ID. Legacy `FN` records without reviewed detector identity remain preserved and are excluded from detector-specific metrics. The evaluator SHALL distinguish confirmed, candidate, false-positive, false-negative, and unreviewed results.
+The system SHALL calculate per-`detector_id`/semantic-class TP, FP, FN, Precision, Recall, and F1 only from reviewed results. Positive gold occurrences come from `TRUTH` and `FN` annotations and are counted once per detector. `NEW` candidates are excluded, reviewed FP candidates remain FP, and conflicting FP/gold overlaps require reconciliation. Legacy FN records with unknown detector identity remain preserved and excluded.
 
 #### Scenario: Gold set is incomplete
 - **WHEN** annotation states or semantic categories remain unreviewed
@@ -59,24 +59,158 @@ The system SHALL calculate TP, FP, FN, Precision, Recall, and F1 by `detector_id
 - **WHEN** all relevant annotations for a detector and class have human-reviewed dispositions
 - **THEN** the system reports TP, FP, FN, Precision, Recall, and F1 with denominators for that detector/class pair
 
+#### Scenario: Positive gold occurrences are counted once
+- **WHEN** multiple annotations refer to the same `gold_occurrence_id`
+- **THEN** that source occurrence contributes at most one TP or FN per detector/class
+
+#### Scenario: An unresolved candidate is not scored
+- **WHEN** a candidate remains `NEW`
+- **THEN** it is excluded from TP, FP, and FN until a reviewer assigns a disposition
+
 #### Scenario: Metric denominator is zero
 - **WHEN** a metric has a zero denominator
 - **THEN** the report marks that metric undefined rather than substituting zero or one
+
+#### Scenario: Standard metric formulas are used
+- **WHEN** reviewed counts are available
+- **THEN** Precision is `TP/(TP+FP)`, Recall is `TP/(TP+FN)`, and F1 is `2*Precision*Recall/(Precision+Recall)`
 
 #### Scenario: Legacy FN detector identity is unknown
 - **WHEN** a legacy missed-span annotation has no reviewed detector link
 - **THEN** it remains in annotation history but is excluded from detector-specific FN and quality metrics
 
+### Requirement: Count detector outcomes without double counting
+Each matched reviewed-positive detection SHALL count as one TP. Each reviewed FP and each excess positive detection for an already matched occurrence SHALL count as FP. Each unmatched gold occurrence linked to a missed detector SHALL count as one FN for that detector. Unresolved `NEW` results SHALL not count.
+
+#### Scenario: Positive detection is matched
+- **WHEN** a reviewed `TRUTH` detection is matched one-to-one to its gold occurrence
+- **THEN** it contributes one TP for its detector/class
+
+#### Scenario: Excess positive detection duplicates an occurrence
+- **WHEN** more than one positive detection from a detector maps to the same gold occurrence
+- **THEN** one pair contributes TP and each excess detection contributes FP
+
+#### Scenario: Gold occurrence was missed
+- **WHEN** a gold occurrence lists a detector as missed-by and no detection from that detector matches it
+- **THEN** it contributes one FN for that detector/class
+
 ### Requirement: Match reviewed annotations deterministically
-The evaluator SHALL match a detection to at most one reviewed annotation for its detector by document/job, stable locator, start/end offsets, semantic class, and `detector_id`. Identical same-detector spans SHALL count once; overlapping results from different detector IDs SHALL be evaluated independently.
+The evaluator SHALL match only spans with equal source SHA-256, job, stable block locator, `detector_id`, and semantic class. Span coordinates SHALL use non-empty half-open Unicode code-point intervals `[start,end)`.
 
 #### Scenario: Detection matches reviewed annotation
-- **WHEN** detection and reviewed annotation share the document/job, locator, exact offsets, semantic class, and detector ID
+- **WHEN** detection and reviewed gold span share document SHA-256, job, locator, `detector_id`, and semantic class, and their half-open ranges share a letter or digit
 - **THEN** they form one deterministic match for that detector
+
+#### Scenario: A required identity field differs
+- **WHEN** document, job, locator, detector ID, or semantic class differs
+- **THEN** the detection and gold span cannot match
+
+### Requirement: Normalize source coordinates consistently
+Before detection or review, block text SHALL normalize CRLF/CR to LF and Unicode to NFC. Offsets SHALL index that canonical string. Detection and review spans trim edge whitespace and adjust offsets; internal whitespace is preserved. Evaluation SHALL NOT case-fold, collapse whitespace, strip punctuation, or remap offsets afterward.
+
+#### Scenario: Canonical offsets are applied
+- **WHEN** detection and reviewer annotate a block
+- **THEN** both use half-open code-point offsets into the same LF/NFC text
+
+#### Scenario: Edge whitespace is removed from a span
+- **WHEN** a detection or reviewed span includes surrounding whitespace
+- **THEN** its boundaries are trimmed and offsets adjusted without changing internal whitespace
+
+#### Scenario: Evaluation does not fuzzy-normalize
+- **WHEN** span matching runs
+- **THEN** case, internal whitespace, punctuation, and the canonical block offsets remain unchanged
+
+### Requirement: Match overlapping spans one-to-one
+A reviewed `TRUTH` detection and positive gold span are eligible to match only if their interval intersection contains a Unicode letter or digit. Reviewed `FP` detections remain false positives. Per detector/class/block, matching SHALL maximize pair count, then shared letter/digit count. Identical same-detector detections are deduplicated; different detector IDs are evaluated independently.
+
+#### Scenario: Exact spans match
+- **WHEN** a detection and reviewed gold span have identical source coordinates and required identity fields
+- **THEN** they count as one TP
+
+#### Scenario: Partial spans match
+- **WHEN** one range covers only part of the same reviewed entity and shares at least one letter or digit with it
+- **THEN** the ranges are eligible to match without a percentage threshold
+
+#### Scenario: Nested spans match
+- **WHEN** one range is wholly inside another and they share a letter or digit for the same detector, class, locator, and document
+- **THEN** they are eligible to match as one entity
+
+#### Scenario: Crossing spans match
+- **WHEN** two ranges partially cross and share a letter or digit with all required identity fields equal
+- **THEN** they are eligible to match as one entity
+
+#### Scenario: Adjacent or punctuation-only ranges do not match
+- **WHEN** ranges only touch at an endpoint or intersect only in whitespace/punctuation
+- **THEN** they do not form a match; the reviewed detection and gold span remain separately countable as FP/FN when their dispositions require it
+
+#### Scenario: Identical detections are deduplicated
+- **WHEN** one detector emits identical locator, span, and class results more than once
+- **THEN** the duplicate results count only once
+
+#### Scenario: Several detections compete for one gold span
+- **WHEN** multiple detections from the same detector are eligible for one gold span
+- **THEN** one-to-one matching selects the assignment maximizing pair count and then shared letter/digit count; excess duplicate detections count as FP
+
+#### Scenario: One detection overlaps multiple gold occurrences
+- **WHEN** one reviewed `TRUTH` detection is eligible for more than one distinct gold occurrence
+- **THEN** one-to-one matching pairs it to at most one occurrence and any other unmatched occurrence linked to that detector counts as FN
+
+#### Scenario: Maximum pair count takes priority
+- **WHEN** one detection can match either of two gold occurrences and a second detection can match only the first
+- **THEN** matching pairs the first detection with the second occurrence and the second detection with the first, maximizing the total number of pairs
+
+#### Scenario: False-positive disposition conflicts with a gold span
+- **WHEN** a reviewed `FP` detection overlaps a positive gold span for the same detector and semantic class
+- **THEN** the conflict is unresolved and affected metrics remain unverified until review reconciles it
+
+#### Scenario: Positive disposition has no overlapping gold span
+- **WHEN** a reviewed `TRUTH` detection does not overlap its associated gold occurrence by a letter or digit
+- **THEN** the association is a conflict and affected metrics remain unverified until the span or disposition is corrected
 
 #### Scenario: Overlapping detector outputs are scored
 - **WHEN** different detectors emit overlapping spans for the same source region
 - **THEN** each is matched only against its own detector-linked annotations, while identical same-detector duplicates count once
+
+### Requirement: Resolve ambiguous span assignments
+If multiple assignments remain equally optimal, the evaluator SHALL NOT guess. Unresolved pairs SHALL be excluded and affected metrics SHALL remain unverified until a reviewer resolves them. Conflicting reviewed states for the same detector/key also require reconciliation.
+
+#### Scenario: Equal-best assignments are ambiguous
+- **WHEN** multiple one-to-one assignments have the same maximum pair count and shared-character total
+- **THEN** the evaluator presents stable detection/gold-span keys for human resolution and marks affected metrics unverified
+
+#### Scenario: Reviewer resolves an equal-best assignment
+- **WHEN** the reviewer confirms a detection-to-gold-span pair by their stable keys
+- **THEN** the relation is recorded and the evaluator recomputes affected metrics
+
+#### Scenario: Gold annotation states conflict
+- **WHEN** the same gold-span key has contradictory reviewed states for one detector
+- **THEN** the affected assignment remains ambiguous and unverified until reconciled
+
+### Requirement: Derive privacy-safe evaluation keys
+A detection key SHALL derive from source/job, detector ID, locator, offsets, and class. A gold-span key SHALL derive from source/job, locator, `gold_occurrence_id`, and class. Keys SHALL contain no source text. Identical keys represent one occurrence.
+
+#### Scenario: Keys identify spans without source text
+- **WHEN** the evaluator stores a detection key or gold-span key
+- **THEN** it uses only the specified stable identifiers and coordinates and stores no span text
+
+#### Scenario: Identical gold annotations share one key
+- **WHEN** annotations identify the same source occurrence and share the `gold_occurrence_id`
+- **THEN** they are represented as one gold-span occurrence
+
+### Requirement: Identify gold text occurrences
+Each reviewed positive entity occurrence SHALL have a stable `gold_occurrence_id`, distinct for separate mentions and shared by TRUTH/FN annotations of the same mention. It SHALL NOT contain source text.
+
+#### Scenario: Same mention has multiple detector states
+- **WHEN** one textual occurrence is detected by one detector and missed by another
+- **THEN** their TRUTH/FN annotations share one `gold_occurrence_id` with separate detector associations
+
+#### Scenario: Repeated annotations share one occurrence
+- **WHEN** TRUTH/FN annotations refer to the same `gold_occurrence_id`
+- **THEN** they are merged into one occurrence with detector hit/miss associations combined
+
+#### Scenario: Repeated mentions belong to one person
+- **WHEN** the same person/value occurs at different source offsets
+- **THEN** each occurrence has its own `gold_occurrence_id`, even if both share an entity key
 
 ### Requirement: Keep quality thresholds unconfirmed until approved
 The system SHALL report corpus-level detector quality as unverified until the gold set and thresholds are approved. Recall SHALL be prioritized because missed confidential information is a critical risk. The system SHALL NOT apply a numeric pass threshold from a preliminary research recommendation.
@@ -108,8 +242,38 @@ The system SHALL report per-document processing status independently from overal
 - **THEN** the document may be `ANONYMIZED` while overall MVP acceptance remains unconfirmed
 
 ### Requirement: Report full-text review coverage separately
-The system SHALL report candidate-disposition completion separately from human full-text review coverage. It SHALL NOT claim complete human review solely because all automatic candidates have dispositions.
+The system SHALL report `review coverage = reviewed eligible text blocks / total eligible text blocks`. Candidate-free blocks are included. Candidate-disposition status and full-text review coverage SHALL be separate.
 
-#### Scenario: Candidates are resolved but some blocks are unreviewed
-- **WHEN** every automatic candidate has a disposition but one or more extracted text blocks have not been reviewed
-- **THEN** candidate review may be reported complete, while full-text human review remains incomplete
+#### Scenario: Coverage is calculated
+- **WHEN** review coverage is reported
+- **THEN** the numerator is explicitly reviewed eligible blocks and the denominator is all eligible blocks, including blocks with no candidates
+
+#### Scenario: Empty blocks are excluded
+- **WHEN** a supported extracted block is empty or contains only whitespace
+- **THEN** it is `not-eligible`, excluded from numerator and denominator, and included in the separate empty-block count
+
+### Requirement: Define eligible and unsupported review blocks
+A block SHALL be eligible when it is supported, successfully extracted, and contains at least one non-whitespace code point. Empty/whitespace-only blocks SHALL be excluded and counted separately. Unsupported or unextractable relevant text blocks SHALL be excluded from the denominator, counted separately, and prevent completion. A zero denominator SHALL be `N/A`, not 100%.
+
+#### Scenario: Eligible block is identified
+- **WHEN** a supported block contains non-whitespace text, whether or not it has candidates
+- **THEN** it is included once in the coverage denominator
+
+#### Scenario: Unsupported block prevents completion
+- **WHEN** a relevant text-bearing part or block cannot be extracted or reviewed
+- **THEN** it is counted as unsupported, excluded from the eligible denominator, and full-text review cannot be reported complete
+
+#### Scenario: No eligible blocks exist
+- **WHEN** total eligible text blocks is zero
+- **THEN** coverage is reported as `N/A`; review completion is possible only if no relevant unsupported blocks remain
+
+### Requirement: Require explicit full-text review completion
+Full-text review SHALL be complete only when every eligible block is explicitly `reviewed` and no relevant unsupported text block remains. Resolving automatic candidates SHALL NOT imply full-text review completion.
+
+#### Scenario: Candidate decisions finish before block review
+- **WHEN** all automatic candidates have `TRUTH` or `FP` decisions but any eligible block remains `unreviewed`
+- **THEN** candidate review is complete and full-text review remains incomplete
+
+#### Scenario: All eligible blocks are confirmed
+- **WHEN** every eligible block is explicitly `reviewed` and no relevant unsupported block remains
+- **THEN** full-text review is reported complete independently of candidate-disposition status

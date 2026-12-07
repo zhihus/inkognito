@@ -50,12 +50,12 @@ The CLI SHALL provide commands to view review candidates with source context, ma
 - **WHEN** the user resumes a saved review job with the matching original DOCX
 - **THEN** the CLI reopens the source, restores saved decisions, and continues from the first unresolved review item using `resume <job-id> --input <original.docx> --output <output.docx>`
 
-#### Scenario: Review is complete
+#### Scenario: Candidate disposition is complete
 - **WHEN** every automatic candidate has a disposition and required semantic decisions are complete
 - **THEN** the CLI continues replacement and verification; it releases a final DOCX only if the result is `ANONYMIZED`
 
 ### Requirement: Browse all extracted text during review
-The CLI SHALL support listing extracted text-bearing parts/blocks, viewing complete selected blocks with or without candidates, and selecting spans by stable locator and offsets. Source text is display-only in interactive local review and SHALL NOT enter logs, reports, or checkpoints. Candidate completion SHALL be reported separately from full-text review coverage.
+The CLI SHALL list every extracted text-bearing block and display its complete text. Source text SHALL be interactive-only and SHALL NOT enter logs, reports, or checkpoints.
 
 #### Scenario: Browse a block without candidates
 - **WHEN** the reviewer lists text-bearing blocks and selects one with no automatic candidates
@@ -73,6 +73,36 @@ The CLI SHALL support listing extracted text-bearing parts/blocks, viewing compl
 - **WHEN** the CLI displays a selected block during local review
 - **THEN** its source text is shown only in the interactive session and is absent from logs, reports, and checkpoints
 
+### Requirement: Confirm each eligible block is reviewed
+Eligible blocks SHALL have state `unreviewed` or `reviewed`; empty/whitespace-only blocks SHALL be `not-eligible`. Candidate disposition and full-text review SHALL remain separate.
+
+#### Scenario: New block starts unreviewed
+- **WHEN** a new job inventories an eligible text block
+- **THEN** its full-text review state starts as `unreviewed`
+
+#### Scenario: Viewing alone does not confirm review
+- **WHEN** a block's complete text is displayed without the explicit confirmation action
+- **THEN** its block review state remains `unreviewed`
+
+#### Scenario: Explicitly confirm a block review
+- **WHEN** the reviewer has inspected the complete text and checked it for missed entities
+- **THEN** the CLI action `review mark-block-reviewed <job-id> --locator <stable-locator>` marks that block `reviewed` in the local checkpoint
+
+#### Scenario: Confirm a block with no candidate
+- **WHEN** a supported eligible block has no automatic candidates and the reviewer inspects it
+- **THEN** the same explicit action can mark it `reviewed` after checking for missed entities
+
 #### Scenario: Review status is reported
 - **WHEN** all automatic candidates have decisions but full-text blocks remain unreviewed
 - **THEN** the CLI reports candidate disposition completion and full-text coverage separately
+
+### Requirement: Resolve ambiguous evaluation matches in the CLI
+The CLI SHALL let a reviewer resolve an ambiguous candidate-to-gold-span assignment by stable detection key and gold-span key. The confirmed relation SHALL be stored in the local checkpoint without source text and SHALL be used by the evaluator.
+
+#### Scenario: Reviewer confirms an ambiguous pair
+- **WHEN** the evaluator reports equally optimal candidate-to-gold assignments
+- **THEN** the reviewer can run `review resolve-match <job-id> --detection-key <key> --gold-span-key <key>` and the evaluator recomputes the affected metrics
+
+#### Scenario: Ambiguous assignment is unresolved
+- **WHEN** no reviewer-confirmed relation exists for an ambiguous assignment
+- **THEN** the affected metrics remain unverified and no arbitrary pair is selected
