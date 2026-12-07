@@ -29,7 +29,7 @@ Every automatic detection SHALL include a stable `detector_id` that identifies i
 - **THEN** the result includes that detector's stable ID
 
 ### Requirement: Classify person names using context
-The system SHALL use Natasha/Slovnet candidate spans and contextual rules to detect full names, initials, and inflected forms as `PERSON_NAME` in document text and person-identifying metadata. A shape match alone SHALL remain an unreviewed candidate unless context or a human confirms it. Roles, organization names, headings, and codes SHALL NOT be classified as names solely because a name model matched them.
+The system SHALL use redmadrobot-rnd/rubert-base-pii-ner through a project-owned Hugging Face transformers adapter as the primary model candidate source for `PERSON_NAME`, consuming its `FIRST_NAME`, `LAST_NAME`, and `MIDDLE_NAME` labels. Natasha NamesExtractor/morphology and Slovnet morphology MAY supplement candidate generation and inflection analysis. A shape or model match alone SHALL remain an unreviewed candidate. Roles, organization names, headings, and codes SHALL NOT be classified as names solely because a model matched them. The adapter SHALL preserve exact offsets against the original canonical block and SHALL NOT use PII Guard's normalizing anonymization/engine path.
 
 #### Scenario: Name is identified in a person field
 - **WHEN** a name candidate appears in an author or last-editor property
@@ -44,7 +44,7 @@ The system SHALL use Natasha/Slovnet candidate spans and contextual rules to det
 - **THEN** the result links to that entity without changing the source span or making the replacement token inflect
 
 ### Requirement: Classify contact candidates conditionally
-The system SHALL detect email and Russian telephone pattern candidates as `PERSON_CONTACT`. It SHALL classify them as personal data only when they identify or are linked to an identifiable person; a generic organization contact SHALL remain unresolved until reviewed.
+The system SHALL extract email and Russian telephone candidates using the approved Python regular expressions. It SHALL pass telephone candidates to `phonenumbers` for parsing/validation (using `RU` as the default region only for national-format values without an international country code). `phonenumbers` SHALL NOT be used as the sole candidate extractor. An invalid parse/validation result SHALL remain available as candidate evidence for review rather than silently erasing the regex hit. The system SHALL classify a contact as personal data only when it identifies or is linked to an identifiable person; a generic organization contact SHALL remain unresolved until reviewed.
 
 #### Scenario: Contact is linked to an employee
 - **WHEN** an email or phone candidate is associated with a named employee or an individual contact field
@@ -55,7 +55,7 @@ The system SHALL detect email and Russian telephone pattern candidates as `PERSO
 - **THEN** the system does not assert personal-data status from the regex alone and marks the result for contextual review
 
 ### Requirement: Classify employee work context with relationships
-The system SHALL identify role, department, shift, schedule, work allocation, output, and labor-measure candidates as `EMPLOYEE_WORK_CONTEXT`. A keyword hit alone SHALL NOT establish personal-data status. When a table or surrounding text links a work value to an employee, the result SHALL preserve the employee and row/group relationship. Project confidentiality and statutory trade-secret status SHALL be separate classifications.
+The system SHALL identify role, department, shift, schedule, work allocation, output, and labor-measure candidates as `EMPLOYEE_WORK_CONTEXT` using project-owned Python `re` patterns and structural/context rules over OOXML content extracted by `lxml`. A keyword hit alone SHALL NOT establish personal-data status. When a table or surrounding text links a work value to an employee, the result SHALL preserve the employee and row/group relationship. Project confidentiality and statutory trade-secret status SHALL be separate classifications.
 
 #### Scenario: Work row is linked to an employee
 - **WHEN** a structured work row contains or inherits an identifiable employee association
@@ -70,7 +70,7 @@ The system SHALL identify role, department, shift, schedule, work allocation, ou
 - **THEN** the result keeps the project confidentiality label separate and does not declare statutory trade-secret status solely from that label
 
 ### Requirement: Detect internal commercial candidates
-The system SHALL generate separate candidates for functional-specification codes, 1C configuration names, RTK prefix, RTK suffix, KK suffix, and formula/process terms. It SHALL NOT classify these candidates as personal data solely because a legacy annotation uses category `PERSON`.
+The system SHALL use project-owned Python `re` rules and sample-derived patterns to generate separate candidates for functional-specification codes, 1C configuration names, RTK prefix, RTK suffix, KK suffix, and formula/process terms. It SHALL NOT require an external dictionary engine for the MVP. It SHALL NOT classify these candidates as personal data solely because a legacy annotation uses category `PERSON`.
 
 #### Scenario: Prefix and suffix are distinct
 - **WHEN** the detector encounters an RTK prefix or parenthetical RTK suffix
@@ -81,14 +81,14 @@ The system SHALL generate separate candidates for functional-specification codes
 - **THEN** the code is found as one candidate form, surrounding spaces are excluded, internal spaces are preserved, and original block offsets remain correct
 
 ### Requirement: Detect organization candidates contextually
-The system SHALL detect legal-entity names, document titles, and standalone department labels as `DOCUMENT_ORG`. A department value tied to an employee's work assignment SHALL be `EMPLOYEE_WORK_CONTEXT`. These values SHALL NOT be classified as personal data without person linkage.
+The system SHALL detect organization candidates for `DOCUMENT_ORG` using Slovnet `NewsNERTagger` ORG spans and the approved legal-entity regular expression, together with document/property context. News-trained model output on technical specifications SHALL remain a candidate and SHALL NOT by itself confirm an organization identity. Document titles and standalone department labels SHALL be handled by the existing contextual and property rules. A department value tied to an employee's work assignment SHALL be `EMPLOYEE_WORK_CONTEXT`. These values SHALL NOT be classified as personal data without person linkage.
 
 #### Scenario: Organization name is found
 - **WHEN** a legal-entity pattern matches
 - **THEN** the result is `DOCUMENT_ORG` and is not marked as personal data without a person linkage
 
 ### Requirement: Map core metadata semantically
-The system SHALL map core creator/last editor to `PERSON_NAME`, created/modified/last-printed to contextual `FILE_METADATA`, and core title to project-confidential internal metadata. Mappings SHALL use semantic property keys, not extraction order.
+The system SHALL extract core metadata through the authoritative `zipfile`/`lxml` OOXML path and map creator/last editor to `PERSON_NAME`, created/modified/last-printed to contextual `FILE_METADATA`, and core title to project-confidential internal metadata. Mappings SHALL use semantic property keys, not extraction order.
 
 #### Scenario: Metadata property is present
 - **WHEN** a mapped core property is extracted
@@ -162,6 +162,30 @@ The system SHALL distinguish `NEW`, `TRUTH`, `FP`, and `FN` and preserve importe
 #### Scenario: Legacy detector identity is unknown
 - **WHEN** a historical `FN` has no known detector ID
 - **THEN** its original fields and history remain intact, its detector IDs stay unknown, and it is excluded from detector-specific metrics until reviewed
+
+### Requirement: Load the MVP name model reproducibly and offline
+The PERSON_NAME model and tokenizer SHALL be pinned to immutable revisions and recorded artifact hashes together with locked Python package versions. Model files SHALL be provisioned before processing. Runtime loading SHALL use local-only mode (local_files_only=true) and SHALL NOT download, resolve, or contact external model services.
+
+The adapter SHALL use a fast tokenizer offset_mapping against the original canonical block string. It SHALL NOT pass text through PII Guard Engine/Anonymizer normalization, because that path may change string length and returns offsets for normalized text. The adapter SHALL preserve canonical offsets across overlapping windows and merge fragments deterministically. If the required model artifacts are missing, the immutable revision cannot be verified, or offsets cannot be mapped exactly to the canonical input, the name detector SHALL fail closed and the job SHALL NOT claim successful detector coverage.
+
+#### Scenario: Model runs from local pinned artifacts
+- **WHEN** a job starts with the required model files and locked versions installed
+- **THEN** the name detector loads the pinned model/tokenizer from local storage without network access
+
+#### Scenario: Runtime model download would be required
+- **WHEN** the pinned model or tokenizer is absent from local storage
+- **THEN** the detector does not download it and the job does not report successful processing
+
+#### Scenario: Name span uses source-exact offsets
+- **WHEN** the tokenizer/model returns a person-name span from a canonical block
+- **THEN** the emitted detection offsets address the original canonical block, including when a block was processed in overlapping windows
+
+### Requirement: Keep deferred detector candidates outside MVP scope
+Categories and tools listed in the Deferred Detector Catalog in design.md SHALL remain future candidates only. They SHALL NOT be installed as required MVP dependencies, enabled in the MVP detector registry, or counted as MVP coverage until a separate change approves them.
+
+#### Scenario: A future detector is listed but not approved
+- **WHEN** a category appears only in the deferred catalog
+- **THEN** the MVP does not claim coverage for it and does not enable its detector
 
 ### Requirement: Do not add unsupported address detection
 The MVP SHALL NOT include an address detector because the current sample classification contains no verified address class or address pattern. The detector registry SHALL permit a future address detector without changing the core.

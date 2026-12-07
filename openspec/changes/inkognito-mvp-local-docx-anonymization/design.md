@@ -34,7 +34,28 @@ Research describes sample-evidenced surfaces: body paragraphs and table rows; he
 
 ### 1. Use the approved Python/OOXML stack and a modular detector registry
 
-The CLI creates one job and passes a read-only source to a shared DOCX core. Python `zipfile` and `lxml` MUST be authoritative for package/XML traversal and modification. `python-docx` is auxiliary only. Apache Tika MUST NOT be included. Presidio and pii-guard are not required dependencies and may be considered only after experiments on the actual samples show practical value. The detector contract is `detect(text) -> list[Detection]`; every automatic detection has a stable `detector_id`, semantic class, source part and block/object locator, offsets where applicable, review state, and an entity key when linkage is established. Source values stay in job memory or are re-extracted from the unchanged, source-hash-verified DOCX. A common replacement provider consumes reviewed results; a verifier reopens and scans the produced package.
+The CLI creates one job and passes a read-only source to a shared DOCX core. Python zipfile and lxml MUST be authoritative for package/XML traversal and modification. python-docx is auxiliary only. Apache Tika MUST NOT be included.
+
+The MVP detector stack is deliberately narrow and class-specific:
+
+| Semantic class | Required candidate source / tool | Role and boundary |
+|---|---|---|
+| PERSON_NAME | redmadrobot-rnd/rubert-base-pii-ner through Hugging Face transformers (AutoTokenizer + AutoModelForTokenClassification) | Primary model candidate source for FIRST_NAME, LAST_NAME, and MIDDLE_NAME. Use a project-owned adapter that preserves offsets in the original canonical block. |
+| PERSON_CONTACT | Python standard-library re; phonenumbers for phone parsing/validation | Regex extracts email/phone candidates. phonenumbers parses and validates phone candidates after extraction; validity does not establish personal-data status. Email remains regex-based in the MVP. |
+| EMPLOYEE_WORK_CONTEXT | Python standard-library re plus project-owned structural/context rules over lxml-extracted OOXML | Uses table row/cell structure, employee associations, property names, and surrounding text; no separate pretrained detector. |
+| INTERNAL_COMMERCIAL | Python standard-library re plus project-owned sample-derived rules | Detects the approved code/configuration/formula patterns. No external dictionary engine is required in the MVP. |
+| DOCUMENT_ORG | Python slovnet NewsNERTagger ORG candidates plus the approved legal-entity regex | ORG spans are candidates only; contextual rules distinguish document labels, departments, and employee work context. |
+| FILE_METADATA | Python zipfile + lxml and explicit OOXML property-name mappings | No separate NER model. Metadata values pass through applicable enabled detectors and contextual review. |
+
+Natasha components already named in this design (NamesExtractor and morphology support) may supplement name candidate generation and Russian inflection analysis; Slovnet morphology may support the same task. Neither may independently establish that two mentions identify the same person. All candidate sources emit the shared Detection contract and exact offsets against the canonical source block.
+
+The ruBERT model is loaded directly through transformers, using a fast tokenizer and its source-text offset_mapping. Long blocks are processed with overlapping windows (initial baseline: max_length=512, stride=128); fragments across window boundaries are merged deterministically before results are emitted. Confidence filtering and merging parameters are configuration values to be calibrated on Inkognito's reviewed gold set; benchmark scores published for another corpus are not Inkognito acceptance evidence. The model revision, tokenizer revision, package versions, and model artifact hashes MUST be pinned before implementation is accepted. Model and tokenizer files are installed locally before a job starts; runtime loading MUST use local-only mode and MUST NOT attempt a network download.
+
+The high-level PII Guard anonymization/engine path MUST NOT be used for MVP detection or replacement. Its documented preprocessing changes text length and its offsets refer to normalized_text, not the original submitted string. Inkognito MUST NOT use pii_guard.Engine.anonymize(), its Anonymizer, or its normalization/replacement path. The model weights may be used directly as described above; the PII Guard rule layer is reserved for the deferred catalog below. The GPLv3 gender-guesser extra MUST NOT be installed.
+
+License handling: the ruBERT model card declares Apache-2.0, phonenumbers declares Apache-2.0, and the Slovnet repository declares MIT. The exact license and redistribution terms for every pinned package, model, tokenizer, and transitive dependency MUST still be recorded before distribution. The GPLv3 gender-guesser extra is excluded.
+
+The detector contract is detect(text) -> list[Detection]; every automatic detection has a stable detector_id, semantic class, source part and block/object locator, offsets where applicable, review state, and an entity key when linkage is established. Source values stay in job memory or are re-extracted from the unchanged, source-hash-verified DOCX. A common replacement provider consumes reviewed results; a verifier reopens and scans the produced package.
 
 The registry is the extension boundary. Adding a detector or category must not require changes to the archive lifecycle, common result shape, or replacement contract. No runtime LLM or network service is used.
 
@@ -77,9 +98,35 @@ The classes and conditions are:
 
 The normative legal classification follows the preliminary decisions: 152-FZ Article 3(1) defines personal data and Article 5 requires purpose-bound, non-excessive processing. 98-FZ Articles 3 and 10 govern trade-secret conditions/protection. Article 5(5) restricts the statutory trade-secret regime for specified information, including workforce composition, remuneration systems, and working conditions. The system MUST retain `project_confidentiality_label` and `statutory_trade_secret_status` as separate fields. Employee positions, shifts, departments, and working conditions MUST NOT be declared statutory trade secrets solely because the project labels them confidential.
 
-Natasha/Slovnet (`Segmenter`, `NewsEmbedding`, `NewsMorphTagger`, `NewsNERTagger`, `NamesExtractor`, and morphology support) supplies name-shaped candidate spans and can assist with case/inflection normalization. Context rules distinguish names from roles, organization names, headings, and codes. It does not by itself confirm a name or identity. Email/phone use the documented regular expressions. Other classes use the sample patterns plus property, table, and surrounding-text context. A regex hit remains a candidate.
+The class-specific MVP tools and their boundaries are:
+
+| Class | Candidate algorithm | Required contextual handling |
+|---|---|---|
+| PERSON_NAME | Primary: ruBERT PII token-classification model via the offset-preserving transformers adapter. Supporting: Natasha NamesExtractor/morphology and Slovnet morphology where needed. | Combine name parts only when supported by the model/context. Roles, organization names, headings, codes, and ordinary multiword phrases remain ambiguous candidates. Morphological similarity alone never establishes identity. |
+| PERSON_CONTACT | Email regex; Russian telephone regex followed by phonenumbers parsing/validation. | Keep generic mailboxes unresolved. A valid phone number is not automatically personal data; require person linkage or review. |
+| EMPLOYEE_WORK_CONTEXT | Project-owned keyword/phrase rules using Python re; row/cell and grouping relationships from the OOXML extractor. | Determine whether the value is linked or linkable to an employee. Preserve the row/group and employee entity association. |
+| INTERNAL_COMMERCIAL | Project-owned Python re rules for functional-spec codes, 1C configuration names, RTK/KK markers, formulas, and process terms. | Apply only sample-supported patterns and property/context rules. A match is a candidate, not an assertion of statutory trade-secret status. |
+| DOCUMENT_ORG | Slovnet NewsNERTagger ORG output plus the explicit legal-entity regex. | News-trained ORG output is only a candidate on technical-document text. Context distinguishes organization names from departments tied to employee work and standalone labels. |
+| FILE_METADATA | zipfile/lxml extraction with explicit core/app/custom property-key mapping. | Classify by semantic property name and value context; apply the common candidate/review pipeline where applicable. |
+
+The ruBERT candidate model is used only for the three person-name BIO types in the MVP. Other entity labels emitted by the same model are deliberately ignored until a future category is approved. A model or tokenizer that is unavailable, unpinned, or unable to return source-exact offsets MUST NOT be silently skipped; the job cannot report successful detector coverage in that state. All model and rule hits remain candidates until reviewed.
 
 The classes do not add an address, INN, SNILS, or hypothetical-category detector. The registry remains extensible for a later independently approved module; this does not add that module to the MVP.
+
+### Deferred Detector Catalog (future candidates; not part of the MVP)
+
+This catalog records tools worth evaluating after the MVP. It is a research shortlist, not a promise of coverage, an enabled detector list, or an implementation commitment. None of the following categories is added to the current six-class MVP scope.
+
+| Future data type | Candidate tool / component | Known boundary and gate before adoption |
+|---|---|---|
+| Addresses and locations (COUNTRY, REGION, DISTRICT, CITY, STREET, HOUSE) | redmadrobot-rnd/rubert-base-pii-ner location labels; optionally custom Presidio PatternRecognizer or Yargy grammars for deterministic/contextual patterns | The model's reported label set covers these components, but address segmentation and false positives must be measured on Inkognito documents. No address coverage is claimed in the MVP. |
+| INN, SNILS, OMS, passport, driver licence, military ID, birth certificate, credit card | ruBERT PII model labels and/or the separate PII Guard rule/checksum layer | The model card reports these document/number types; the PII Guard pipeline also contains rule-based recognizers. Verify exact type-to-implementation mapping, checksum behavior, jurisdiction, and offsets before selecting a detector. |
+| Bank account, BIK, Telegram identifier, date/time | PII Guard rule layer; custom Presidio PatternRecognizer as an adapter option | These are reported as pipeline/rule-layer types, not as labels in the ruBERT model head. Build and validate explicit Russian patterns, context, and false-positive handling; do not infer availability from the model name. |
+| URL and IP address | ruBERT URL/IP_ADDRESS labels; deterministic regex/validation rules; custom Presidio PatternRecognizer | The model card reports materially weaker IP-address performance than several other classes. Prefer separately validated structured rules where possible; model output remains supplementary. |
+| Additional organization names | Slovnet NewsNERTagger ORG; Natasha/Slovnet context and morphology | Existing MVP use is candidate-only and must be evaluated on technical specifications before extending to more organization subtypes. |
+| Large internal dictionaries, code lists, and product nomenclature | Aho–Corasick implementations such as pyahocorasick | Consider only if maintained dictionaries become a real requirement; establish normalization, exact source offsets, dictionary provenance, and collision rules first. |
+
+Before any future candidate becomes an approved detector, a separate OpenSpec change MUST define its semantic class and legal/policy treatment, detector ID, exact-offset adapter, local artifact/version pinning, license review, corpus-specific gold-set evaluation, false-positive review, and failure/status behavior. A candidate from this table MUST NOT be enabled by inference, installed as an undeclared MVP dependency, or counted as MVP coverage.
 
 ### 4. Use sample-derived patterns only as candidate generators
 
